@@ -194,7 +194,7 @@ function sincronizar() {
   })();
 }
 const MALA = ['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'USER_DISABLED'];
-const ERRORES = { PERMISSION_DENIED: 'Faltan las reglas de la base de datos en Firebase.', RED: 'No hay conexión. La primera vez en un dispositivo necesitas internet.', TOO_MANY_ATTEMPTS_TRY_LATER: 'Demasiados intentos. Espera unos minutos.', EMAIL_EXISTS: 'Ya hay una cuenta con ese correo. Entra con tu contraseña.', INVALID_EMAIL: 'Revisa el correo.', ADMIN_ONLY_OPERATION: 'Las cuentas nuevas están cerradas.', OPERATION_NOT_ALLOWED: 'Falta activar el ingreso con correo en Firebase.' };
+const ERRORES = { PERMISSION_DENIED: 'Faltan las reglas de la base de datos en Firebase.', RED: 'No hay conexión. La primera vez en un dispositivo necesitas internet.', TOO_MANY_ATTEMPTS_TRY_LATER: 'Demasiados intentos. Espera unos minutos.', EMAIL_EXISTS: 'Ya hay una cuenta con ese correo. Entra con tu contraseña.', INVALID_EMAIL: 'Revisa el correo.', ADMIN_ONLY_OPERATION: 'Las cuentas nuevas están cerradas.', CONFIGURATION_NOT_FOUND: 'Falta activar Authentication en Firebase.', OPERATION_NOT_ALLOWED: 'Falta activar el ingreso con correo en Firebase.' };
 const TEXTO = { '': 'Conectando…', listo: 'Al día en todos tus dispositivos.', espera: 'Subiendo cambios…', sinred: 'Sin conexión. Los cambios están guardados aquí y se suben cuando vuelva.', error: 'No se pudo sincronizar. Los cambios están guardados aquí y lo intento de nuevo.' };
 function poner(e) { if (estado === e) return; estado = e; if (S && !sheet.open) pintar(); }
 
