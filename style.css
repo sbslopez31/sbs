@@ -20,7 +20,7 @@ a{color:var(--link)}
 .lock form,.lock .box{width:100%;max-width:400px;display:grid;gap:14px}
 .logo{font-size:clamp(72px,22vw,104px);font-weight:800;letter-spacing:-.06em;line-height:.9}
 .lock h1{font-size:24px}.lock p{color:#dfe2ff}
-.lock input[type=password],.lock input[type=text]{background:#fff;color:#14131a;border:0}
+.lock input[type=password],.lock input[type=email],.lock input[type=text]{background:#fff;color:#14131a;border:0}
 .lock .pri{background:var(--lime);color:#14131a;min-height:52px}
 .lock .lnk{color:#fff;text-decoration:underline;text-underline-offset:3px}
 .lock .err{color:#14131a;background:#ffd4ce;padding:10px 12px;border-radius:10px}.err:empty{display:none!important}
@@ -79,6 +79,9 @@ li.row>.sec{flex:none}li.row>button.go{flex:1;padding:4px 0;font-weight:400;bord
 .list>*{border-top:1px solid var(--line);padding:14px 0;display:grid;gap:8px;justify-items:start}
 .list .acts{width:100%}.list .acts button{flex:0 1 auto}
 .warn{background:var(--redbg);color:var(--red);border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:15px}
+
+.aviso{background:var(--soft);border-radius:14px;padding:12px 14px;font-size:15px}
+@media(min-width:900px){.home .aviso{grid-column:1/-1}}
 
 /* Formularios */
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;max-height:92dvh;overflow:auto;overscroll-behavior:contain}

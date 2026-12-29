@@ -1,10 +1,11 @@
 'use strict';
-/* SBS: finanzas personales. Todo se queda en este dispositivo, cifrado con la contraseña. */
+/* SBS: finanzas personales. Los datos se cifran aquí con la contraseña, antes de guardarse o subirse. */
 {
 const $ = s => document.querySelector(s);
 const app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const DEMO = window.SBS_DEMO || null;
-const LLAVE = 'sbs.boveda', ITER = 600000;
+const NUBE = !DEMO && window.SBS_NUBE || null;
+const LLAVE = 'sbs.boveda', VIEJA = LLAVE + '.anterior', ITER = 600000;
 
 /* ---------- Utilidades ---------- */
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,51 +32,172 @@ const suma = (a, f) => a.reduce((t, x) => t + f(x), 0);
 const cuotas = n => n === 1 ? 'te falta 1 cuota' : `te faltan ${n} cuotas`;
 
 const GASTOS = ['Mercado', 'Comida fuera', 'Transporte', 'Vivienda', 'Servicios', 'Suscripciones', 'Salud', 'Ropa', 'Diversión', 'Familia', 'Créditos', 'Otros'];
-const vacio = () => ({ v: 1, mov: [], fijos: [], deben: [], deudas: [], cfg: { bloqueo: 5, copia: null } });
+const LISTAS = ['mov', 'fijos', 'deben', 'deudas'];
+const vacio = () => ({ v: 1, mov: [], fijos: [], deben: [], deudas: [], borrados: {}, cfg: { bloqueo: 5, copia: null } });
 
 /* ---------- Cifrado: PBKDF2 + AES-GCM, del propio navegador ---------- */
 const b64 = u => { let s = ''; for (const x of new Uint8Array(u)) s += String.fromCharCode(x); return btoa(s); };
 const deB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+// De la contraseña salen dos llaves independientes: una cifra y otra sirve para entrar a la cuenta.
+// Al servicio solo llega la segunda, y con ella no se puede descifrar nada.
 async function derivar(clave, sal, iter) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const u = t => new TextEncoder().encode(t);
+  const base = await crypto.subtle.importKey('raw', u(clave.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+  const raiz = await crypto.subtle.importKey('raw', await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iter }, base, 256), 'HKDF', false, ['deriveKey', 'deriveBits']);
+  const h = info => ({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: u(info) });
+  return {
+    key: await crypto.subtle.deriveKey(h('sbs cifrado'), raiz, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']),
+    acceso: b64(await crypto.subtle.deriveBits(h('sbs ingreso'), raiz, 256)), sal, iter
+  };
 }
+const flujo = async (u, t) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(t)).arrayBuffer());
 async function cifrar(datos, s) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, s.key, new TextEncoder().encode(JSON.stringify(datos)));
-  return { app: 'SBS', v: 1, iter: s.iter, sal: b64(s.sal), iv: b64(iv), ct: b64(ct) };
+  const zip = await flujo(new TextEncoder().encode(JSON.stringify(datos)), new CompressionStream('gzip'));
+  return { app: 'SBS', v: 1, iter: s.iter, sal: b64(s.sal), iv: b64(iv), ct: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, s.key, zip)) };
+}
+const sana = b => b && b.app === 'SBS' && b.v === 1 && b.iter >= 1e5 && b.iter <= 5e6;
+async function descifrar(b, s) {
+  const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(b.iv) }, s.key, deB64(b.ct)));
+  const d = JSON.parse(new TextDecoder().decode(await flujo(pt, new DecompressionStream('gzip'))));
+  if (d.v !== 1 || !LISTAS.every(k => Array.isArray(d[k]))) throw new Error('formato');
+  return { ...vacio(), ...d };
 }
 async function abrirBoveda(b, clave) {
-  if (!b || b.app !== 'SBS' || b.v !== 1 || !(b.iter >= 1e5 && b.iter <= 5e6)) throw new Error('formato');
-  const sal = deB64(b.sal), key = await derivar(clave, sal, b.iter);
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(b.iv) }, key, deB64(b.ct));
-  const d = JSON.parse(new TextDecoder().decode(pt));
-  if (d.v !== 1 || !['mov', 'fijos', 'deben', 'deudas'].every(k => Array.isArray(d[k]))) throw new Error('formato');
-  return { datos: d, ses: { key, sal, iter: b.iter } };
+  if (!sana(b)) throw new Error('formato');
+  const ses = await derivar(clave, deB64(b.sal), b.iter);
+  return { datos: await descifrar(b, ses), ses };
 }
-async function nuevaSesion(clave) {
-  const sal = crypto.getRandomValues(new Uint8Array(16));
-  return { key: await derivar(clave, sal, ITER), sal, iter: ITER };
-}
+// Con cuenta, la sal sale del correo para que la misma contraseña funcione en cualquier dispositivo.
+const salDe = async correo => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sbs:' + correo))).slice(0, 16);
+const nuevaSesion = async (clave, correo) => derivar(clave, correo ? await salDe(correo) : crypto.getRandomValues(new Uint8Array(16)), ITER);
 
 /* ---------- Estado y guardado ---------- */
 let S = null, ses = null, vista = 'inicio', mesVisto = mesDe(hoy()), oculto = false;
 let visita = false, enMemoria = null, sinCopiar = false, cola = Promise.resolve();
+let correo = '', token = null, vence = 0, visto, pend = false, rev = 0, estado = '', sinc = null, tSinc, cambiando = false;
 const leer = () => { if (visita) return enMemoria; try { return JSON.parse(localStorage.getItem(LLAVE)); } catch { return null; } };
+function escribir() {
+  const datos = structuredClone(S), s = ses, v = visita, extra = NUBE ? { correo, pend } : {};
+  return cola = cola.then(async () => {
+    const b = { ...await cifrar(datos, s), ...extra };
+    if (v) enMemoria = b; else localStorage.setItem(LLAVE, JSON.stringify(b));
+  }).catch(() => aviso('No se pudo guardar en este dispositivo. Haz una copia de seguridad ahora.'));
+}
 function guardar() {
   if (DEMO) return Promise.resolve();
-  const datos = structuredClone(S), s = ses, v = visita;
-  return cola = cola.then(async () => {
-    const b = await cifrar(datos, s);
-    if (v) enMemoria = b; else localStorage.setItem(LLAVE, JSON.stringify(b));
-  }).catch(() => aviso('No se pudo guardar. Haz una copia de seguridad ahora.'));
+  pend = true; rev++;
+  if (NUBE) { clearTimeout(tSinc); tSinc = setTimeout(sincronizar, 1200); }
+  return escribir();
 }
-// Todo cambio pasa por aquí: guarda y, si hay mensaje, ofrece deshacer.
+// Compara con el estado anterior y marca la hora de cada registro que cambió. Así dos dispositivos se pueden unir.
+function marcar(antes) {
+  const t = Date.now(), r = [];
+  for (const l of LISTAS) {
+    const a = new Map(antes[l].map(x => [x.id, x]));
+    for (const x of S[l]) {
+      const y = a.get(x.id); a.delete(x.id);
+      if (!y || JSON.stringify(x) !== JSON.stringify(y)) { x.m = t; delete S.borrados[x.id]; r.push([l, x.id, y]); }
+    }
+    for (const [k, y] of a) { S.borrados[k] = t; r.push([l, k, y]); }
+  }
+  if (JSON.stringify(S.cfg) !== JSON.stringify(antes.cfg)) S.cfg.m = t;
+  return r;
+}
+// Todo cambio pasa por aquí: guarda y, si hay mensaje, ofrece deshacer solo lo que tocó.
 function cambiar(fn, msg) {
-  const antes = JSON.stringify(S);
-  fn(); sinCopiar = true; pintar(); guardar();
-  if (msg) aviso(msg, 'Deshacer', () => { S = JSON.parse(antes); pintar(); guardar(); });
+  const antes = structuredClone(S);
+  fn(); const toca = marcar(antes); sinCopiar = true; pintar(); guardar();
+  if (msg) aviso(msg, 'Deshacer', () => S && cambiar(() => {
+    for (const [l, k, y] of toca) { S[l] = S[l].filter(x => x.id !== k); if (y) S[l].push(structuredClone(y)); }
+  }));
 }
+// Une dos versiones registro por registro: gana el cambio más reciente.
+function unir(a, b) {
+  const r = { ...vacio(), cfg: (b.cfg.m || 0) > (a.cfg.m || 0) ? b.cfg : a.cfg, borrados: { ...a.borrados } };
+  for (const [k, t] of Object.entries(b.borrados)) r.borrados[k] = Math.max(t, r.borrados[k] || 0);
+  for (const l of LISTAS) {
+    const o = new Map(a[l].map(x => [x.id, x]));
+    for (const y of b[l]) {
+      const x = o.get(y.id), g = !x || (y.m || 0) > (x.m || 0) ? y : x;
+      o.set(y.id, x && l === 'fijos' ? { ...g, hecho: x.hecho > y.hecho ? x.hecho : y.hecho } : g);
+    }
+    r[l] = [...o.values()].filter(x => !(r.borrados[x.id] >= (x.m || 0)));
+  }
+  return r;
+}
+
+/* ---------- Cuenta y sincronización (Firebase, por su API web) ---------- */
+class Fallo extends Error { constructor(c) { super(c); this.codigo = c; } }
+async function pedir(url, op = {}) {
+  let r;
+  try { r = await fetch(url, { ...op, cache: 'no-store', referrerPolicy: 'strict-origin-when-cross-origin', signal: AbortSignal.timeout(20000) }); } catch { throw new Fallo('RED'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Fallo(String(j.error?.status && !/accounts:/.test(url) ? j.error.status : j.error?.message || r.status).split(' ')[0]);
+  return j;
+}
+const cuentaApi = (op, datos) => pedir(`https://identitytoolkit.googleapis.com/v1/accounts:${op}?key=${encodeURIComponent(NUBE.llave)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true, ...datos }) });
+function ficha(j) { if (!j.idToken) throw new Fallo('SIN_TOKEN'); return { id: j.idToken, uid: j.localId, vence: Date.now() + (+j.expiresIn - 300) * 1000 }; }
+const ingresar = async (c, s) => ficha(await cuentaApi('signInWithPassword', { email: c, password: s.acceso }));
+const BASE = () => `https://firestore.googleapis.com/v1/projects/${NUBE.proyecto}/databases/(default)/documents`;
+const ruta = t => `projects/${NUBE.proyecto}/databases/(default)/documents/bovedas/${t.uid}`;
+async function bajar(t) {
+  let j; try { j = await pedir(`${BASE()}/bovedas/${t.uid}`, { headers: { authorization: `Bearer ${t.id}` } }); } catch (e) { if (e.codigo === 'NOT_FOUND') return null; throw e; }
+  const f = j.fields, b = { app: 'SBS', v: 1, iter: +f.iter.integerValue, sal: f.sal.stringValue, iv: f.iv.stringValue, ct: f.ct.bytesValue };
+  return { b, previo: f.previo ? JSON.parse(f.previo.stringValue) : null, hora: j.updateTime };
+}
+async function subir(t, b, hora, previo) {
+  const fields = { iter: { integerValue: String(b.iter) }, sal: { stringValue: b.sal }, iv: { stringValue: b.iv }, ct: { bytesValue: b.ct } };
+  if (previo) fields.previo = { stringValue: JSON.stringify(previo) };
+  // Solo escribe si nadie más subió algo desde la última lectura.
+  const j = await pedir(`${BASE()}:commit`, { method: 'POST', headers: { authorization: `Bearer ${t.id}`, 'content-type': 'application/json' }, body: JSON.stringify({ writes: [{ update: { name: ruta(t), fields }, currentDocument: hora ? { updateTime: hora } : { exists: false } }] }) });
+  return j.writeResults[0].updateTime;
+}
+async function abrirRemota(r, s) {
+  try { return await descifrar(r.b, s); } catch (e) { if (r.previo) return descifrar(r.previo, s); throw e; }
+}
+const CHOQUE = ['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED'];
+function sincronizar() {
+  if (!NUBE || !S || cambiando) return Promise.resolve();
+  return sinc ||= (async () => {
+    const s = ses, sigue = () => S && ses === s;
+    let recien = false;
+    try {
+      for (let i = 0; i < 5 && sigue(); i++) {
+        if (!token || Date.now() > token.vence) { const t = await ingresar(correo, s); if (!sigue()) return; token = t; recien = true; }
+        const r = await bajar(token); if (!sigue()) return;
+        if (r && r.hora !== visto) {
+          let d; try { d = await descifrar(r.b, s); } catch (e) {
+            // Otra contraseña: confirma primero que la de aquí sigue vigente, para no escribir con una vieja.
+            if (!recien) { token = null; continue; }
+            if (!r.previo) throw e;
+            d = await descifrar(r.previo, s);
+          }
+          if (!sigue()) return;
+          const antes = JSON.stringify(S); S = unir(S, d); visto = r.hora;
+          if (JSON.stringify(S) !== antes) { escribir(); if (!sheet.open) pintar(); }
+        }
+        if (r && !pend) break;
+        const n = rev, b = await cifrar(S, s); if (!sigue()) return;
+        if (b.ct.length > 1.2e6) aviso('Tus datos se acercan al máximo que se puede subir. Haz una copia de seguridad.');
+        try { visto = await subir(token, b, r?.hora); } catch (e) { if (CHOQUE.includes(e.codigo)) continue; throw e; }
+        if (!sigue()) return;
+        if (rev === n) { pend = false; escribir(); break; }
+      }
+      poner(pend ? 'espera' : 'listo');
+    } catch (e) {
+      if (!sigue()) return;
+      if (MALA.includes(e.codigo)) { await escribir(); bloquear(); aviso('La contraseña cambió en otro dispositivo. Entra con la nueva.'); return; }
+      if (e.codigo === 'UNAUTHENTICATED') token = null;
+      poner(e.codigo === 'RED' ? 'sinred' : 'error');
+    } finally { sinc = null; }
+  })();
+}
+const MALA = ['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'USER_DISABLED'];
+const ERRORES = { PERMISSION_DENIED: 'Faltan las reglas de la base de datos en Firebase.', RED: 'No hay conexión. La primera vez en un dispositivo necesitas internet.', TOO_MANY_ATTEMPTS_TRY_LATER: 'Demasiados intentos. Espera unos minutos.', EMAIL_EXISTS: 'Ya hay una cuenta con ese correo. Entra con tu contraseña.', INVALID_EMAIL: 'Revisa el correo.', ADMIN_ONLY_OPERATION: 'Las cuentas nuevas están cerradas.', OPERATION_NOT_ALLOWED: 'Falta activar el ingreso con correo en Firebase.' };
+const TEXTO = { '': 'Conectando…', listo: 'Al día en todos tus dispositivos.', espera: 'Subiendo cambios…', sinred: 'Sin conexión. Los cambios están guardados aquí y se suben cuando vuelva.', error: 'No se pudo sincronizar. Los cambios están guardados aquí y lo intento de nuevo.' };
+function poner(e) { if (estado === e) return; estado = e; if (S && !sheet.open) pintar(); }
+
 let tAviso;
 function aviso(msg, boton, fn) {
   clearTimeout(tAviso); toastEl.textContent = '';
@@ -91,7 +213,9 @@ function ponerAlDia() {
   for (const f of S.fijos) {
     for (let m = masMes(f.hecho, 1); m <= mesDe(h); m = masMes(m, 1)) {
       const d = diaEn(m, f.dia); if (d > h) break;
-      S.mov.push({ id: id(), t: f.t, monto: f.monto, cat: f.cat, desc: f.desc, fecha: d, con: f.con || '', fijo: f.id });
+      const k = `${f.id}-${m}`;
+      // Mismo id en todos los dispositivos, para que no se duplique.
+      if (!S.borrados[k] && !S.mov.some(x => x.id === k)) S.mov.push({ id: k, t: f.t, monto: f.monto, cat: f.cat, desc: f.desc, fecha: d, con: f.con || '', fijo: f.id, m: 1 });
       f.hecho = m; n++;
     }
   }
@@ -143,7 +267,7 @@ const V = {
       <div class="bar" aria-hidden="true"><i class="b1" data-w="${w(r.gas)}"></i><i class="b2" data-w="${w(r.pend)}"></i><i class="b3" data-w="${w(r.libre)}"></i></div>
       <div class="legend"><span><i class="b1"></i>Gastado<b class="num">${$$(r.gas)}</b></span><span><i class="b2"></i>Por pagar<b class="num">${$$(r.pend)}</b></span><span>Ingresos<b class="num">${$$(r.ing)}</b></span></div>
       ${r.llega ? `<p class="note">Aún te deben llegar ${$$(r.llega)} de ingresos fijos este mes. No están sumados.</p>` : ''}</div></div>
-    <main class="home">${copiar ? `<div class="warn"><span>${S.cfg.copia ? 'Tu última copia es de hace más de dos semanas.' : 'Todavía no tienes una copia de seguridad.'}</span><button class="sec" data-a="copia">Hacer copia</button></div>` : ''}
+    <main class="home">${NUBE && /sinred|error/.test(estado) ? `<p class="aviso">${TEXTO[estado]}</p>` : ''}${NUBE && !visita && localStorage.getItem(VIEJA) ? '<div class="warn"><span>Este dispositivo tenía cambios sin subir, hechos con tu contraseña anterior.</span><button class="sec" data-a="recuperar">Recuperar</button></div>' : ''}${copiar ? `<div class="warn"><span>${S.cfg.copia ? 'Tu última copia es de hace más de dos semanas.' : 'Todavía no tienes una copia de seguridad.'}</span><button class="sec" data-a="copia">Hacer copia</button></div>` : ''}
       <section><div class="h"><h2>Próximos pagos</h2></div>${prox.length ? `<ul>${prox.map(x => `<li class="row ${dias(x.fecha) < 0 ? 'late' : ''}">${cajaDia(x.fecha)}<span class="tx"><b>${esc(x.d ? x.d.nombre : x.f.desc || x.f.cat)}</b><span class="mute">${cuando(x.fecha)}${x.d?.faltan != null ? ', ' + cuotas(x.d.faltan) : ''}</span></span><span class="amt num">${$$(x.monto)}</span>${x.d ? `<button class="sec" data-a="pagar" data-id="${x.d.id}">Pagar</button>` : ''}</li>`).join('')}</ul>` : vacioBox('No tienes pagos en los próximos 31 días.', 'nueva-deuda', 'Agregar tarjeta o crédito')}</section>
       <section><div class="h"><h2>Te deben${deben.length ? ' ' + $$(suma(deben, saldo)) : ''}</h2>${deben.length ? '<button class="lnk" data-a="ir" data-v="deben">Ver todo</button>' : ''}</div>${deben.length ? `<ul>${deben.slice(0, 4).map(p => `<li class="row"><button class="go" data-a="ir" data-v="deben"><span class="tx"><b>${esc(p.nombre)}</b><span class="mute ${p.acuerdo && dias(p.acuerdo) < 0 ? 'red' : ''}">${p.acuerdo ? cuando(p.acuerdo) : 'Sin fecha acordada'}</span></span><span class="amt num">${$$(saldo(p))}</span></button></li>`).join('')}</ul>` : vacioBox('Nadie te debe por ahora.', 'nuevo-deben', 'Anotar un préstamo')}</section>
       ${cats.length ? `<section><div class="h"><h2>En qué se ha ido</h2><button class="lnk" data-a="ir" data-v="mov">Ver movimientos</button></div>${barras(cats)}</section>` : ''}</main>`;
@@ -185,10 +309,10 @@ const V = {
   opciones() {
     return cab('Copia y seguridad') + `<main class="opts"><div class="list">
       <div><h2>Copia de seguridad</h2><p>Un archivo cifrado con tu contraseña. Guárdalo en Drive o iCloud: sin ella nadie puede leerlo.</p><p class="mute">${S.cfg.copia ? `Última copia: ${larga(S.cfg.copia)}` : 'Aún no has hecho ninguna.'}</p><div class="acts"><button class="pri" data-a="copia">Hacer copia</button><button class="sec" data-a="restaurar">Abrir una copia</button></div></div>
-      <div><h2>Usar en otro dispositivo</h2><p>Haz una copia aquí, ábrela allá con la misma contraseña y sigue. Los dos no se actualizan solos: trabaja siempre desde la copia más reciente.</p></div>
+      ${NUBE ? `<div><h2>Tu cuenta</h2><p>${esc(correo)}</p><p class="mute">${TEXTO[estado]}</p><p>Entra con el mismo correo y contraseña en cualquier celular o computador.</p><button class="sec" data-a="sinc">Sincronizar ahora</button></div>` : `<div><h2>Usar en otro dispositivo</h2><p>Haz una copia aquí, ábrela allá con la misma contraseña y sigue. Los dos no se actualizan solos: trabaja siempre desde la copia más reciente.</p></div>`}
       <div><h2>Bloqueo automático</h2><label class="f" for="bloqueo">Pedir la contraseña después de<select id="bloqueo">${[1, 5, 15, 30].map(n => `<option value="${n}" ${S.cfg.bloqueo === n ? 'selected' : ''}>${n} ${n === 1 ? 'minuto' : 'minutos'} sin usarla</option>`).join('')}</select></label></div>
-      <div><h2>Contraseña</h2><p>Nadie puede recuperarla por ti. Si la olvidas, los datos y las copias no se pueden abrir.</p><button class="sec" data-a="clave">Cambiar contraseña</button></div>
-      ${visita ? '<div><h2>Modo visita</h2><p>Nada se está guardando en este equipo. Haz una copia antes de salir si cambiaste algo.</p><button class="sec" data-a="salir">Salir y borrar de aquí</button></div>' : '<div><h2>Borrar de este dispositivo</h2><p>Quita todos los datos de SBS de este navegador. Tus copias no se tocan.</p><button class="sec dan" data-a="borrar-todo">Borrar todo</button></div>'}</div></main>`;
+      <div><h2>Contraseña</h2><p>Nadie puede recuperarla por ti. Si la olvidas, no se pueden abrir los datos ni las copias.</p><button class="sec" data-a="clave">Cambiar contraseña</button></div>
+      ${visita ? '<div><h2>Modo visita</h2><p>Nada se está guardando en este equipo. ' + (NUBE ? 'Los cambios van directo a tu cuenta.' : 'Haz una copia antes de salir si cambiaste algo.') + '</p><button class="sec" data-a="salir">Salir y borrar de aquí</button></div>' : '<div><h2>Borrar de este dispositivo</h2><p>Quita los datos de SBS de este navegador. ' + (NUBE ? 'Tu cuenta y tus copias no se tocan.' : 'Tus copias no se tocan.') + '</p><button class="sec dan" data-a="borrar-todo">Borrar todo</button></div>'}</div></main>`;
   }
 };
 const vacioBox = (t, a, b) => `<div class="empty">${t}<button class="sec" data-a="${a}">${b}</button></div>`;
@@ -349,6 +473,7 @@ function formRecordar(evs, regla) {
 }
 
 /* ---------- Copias ---------- */
+const AJENO = '<label class="chk"><input type="checkbox" name="visita"><span>Este equipo no es mío: no guardar nada aquí</span></label>';
 async function entregar(file, compartir) {
   if (DEMO) { aviso('En la vista de muestra no se descargan archivos.'); return false; }
   if (compartir && matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
@@ -362,16 +487,17 @@ async function hacerCopia() {
   if (DEMO) return entregar();
   const b = await cifrar({ ...S, cfg: { ...S.cfg, copia: hoy() } }, ses);
   if (!await entregar(new File([JSON.stringify(b)], `SBS-copia-${hoy()}.json`, { type: 'application/json' }), true)) return;
-  S.cfg.copia = hoy(); sinCopiar = false; pintar(); guardar(); aviso('Copia lista. Revisa que quedó guardada en Drive o iCloud.');
+  cambiar(() => S.cfg.copia = hoy()); sinCopiar = false; aviso('Copia lista. Revisa que quedó guardada en Drive o iCloud.');
 }
 function formAbrirCopia(primera) {
   if (DEMO) return aviso('En la vista de muestra no se abren copias.');
   abrir('Abrir una copia', `<label class="f" for="archivo">Archivo de la copia<input id="archivo" name="archivo" type="file" required></label>${campo('clave', 'Contraseña de esa copia', 'type="password" autocomplete="current-password" required')}
-    ${primera ? '<label class="chk"><input type="checkbox" name="visita"><span>Este equipo no es mío: no guardar nada aquí</span></label>' : '<p class="red">Reemplaza todo lo que tienes ahora en este dispositivo.</p>'}`, 'Abrir copia', async d => {
+    ${primera ? AJENO : `<p class="red">Reemplaza todo lo que tienes ahora${NUBE ? ', en todos tus dispositivos' : ''}.</p>`}`, 'Abrir copia', async d => {
     if (d.archivo.size > 2e7) return 'Ese archivo no es una copia de SBS.';
     let r, b; try { b = JSON.parse(await d.archivo.text()); } catch { return 'Ese archivo no es una copia de SBS.'; }
     try { r = await abrirBoveda(b, d.clave); } catch (e) { return e.message === 'formato' ? 'Ese archivo no es una copia de SBS.' : 'La contraseña no abre esta copia, o el archivo está dañado.'; }
-    if (primera) visita = !!d.visita;
+    if (!primera) { cambiar(() => { for (const l of LISTAS) S[l] = r.datos[l]; }, 'Copia abierta'); return; }
+    visita = !!d.visita;
     entrar(r); await guardar(); sinCopiar = false; aviso('Copia abierta');
   });
 }
@@ -380,6 +506,7 @@ function formAbrirCopia(primera) {
 const instalada = () => matchMedia('(display-mode:standalone)').matches || navigator.standalone;
 function entrar(r) { S = r.datos; ses = r.ses; S.cfg = { bloqueo: 5, copia: null, ...S.cfg }; vista = 'inicio'; mesVisto = mesDe(hoy()); ultimo = Date.now(); pintar(); scrollTo(0, 0); if (!visita) navigator.storage?.persist?.().catch(() => {}); }
 function pantallaClave() {
+  if (NUBE || DEMO) return pantallaCuenta(false);
   sheet.close(); sheet.innerHTML = ''; toastEl.textContent = '';
   const nueva = !leer(), movil = matchMedia('(pointer:coarse)').matches;
   app.innerHTML = `<div class="lock"><form novalidate><div class="logo">SBS</div>
@@ -402,13 +529,79 @@ function pantallaClave() {
   if (!movil) f.elements.c1.focus();
 }
 const malaClave = (a, b) => a.length < 10 ? 'Usa al menos 10 caracteres. Una frase corta funciona bien.' : /^(\d+|(.)\2+)$/.test(a) ? 'Usa también letras: solo números se adivina fácil.' : a !== b ? 'Las dos contraseñas no coinciden.' : '';
-function bloquear() { if (!S || DEMO) return; S = null; ses = null; pantallaClave(); }
+async function entrarCuenta(c, clave, ajeno) {
+  const s = await nuevaSesion(clave, c); visita = false;
+  const loc = ajeno ? null : leer(), mia = loc?.correo === c;
+  if (mia) {
+    let datos; try { datos = await descifrar(loc, s); } catch { /* La contraseña pudo cambiar en otro dispositivo. */ }
+    if (datos) { correo = c; pend = !!loc.pend; entrar({ datos, ses: s }); sincronizar(); return; }
+  }
+  const t = await ingresar(c, s), r = await bajar(t);
+  let datos = vacio();
+  if (r) try { datos = await abrirRemota(r, s); } catch { throw new Fallo('ILEGIBLE'); }
+  if (loc?.pend) {
+    if (!mia) throw new Fallo('OTRA');
+    localStorage.setItem(VIEJA, JSON.stringify(loc));
+  }
+  visita = ajeno; correo = c; token = t; visto = r?.hora; pend = !r; estado = r ? 'listo' : '';
+  entrar({ datos, ses: s }); await escribir(); if (!r) await sincronizar();
+}
+async function crearCuenta(c, clave) {
+  const s = await nuevaSesion(clave, c), t = ficha(await cuentaApi('signUp', { email: c, password: s.acceso }));
+  visita = false; correo = c; token = t; pend = true;
+  entrar({ datos: vacio(), ses: s }); await escribir(); await sincronizar();
+}
+function pantallaCuenta(crear) {
+  sheet.close(); sheet.innerHTML = ''; toastEl.textContent = '';
+  const movil = matchMedia('(pointer:coarse)').matches, c0 = DEMO ? 'tu@correo.com' : leer()?.correo || '';
+  app.innerHTML = `<div class="lock"><form novalidate><div class="logo">SBS</div><h1>${crear ? 'Crea tu cuenta' : 'Entra a tu cuenta'}</h1>
+    ${crear ? '<p>Nadie puede recuperar tu contraseña ni leer tus datos sin ella. Guárdala en tu gestor de contraseñas.</p>' : ''}
+    ${DEMO ? '<p class="tip">Es una muestra: toca Entrar, no hace falta escribir nada.</p>' : ''}
+    <label class="f" for="correo">Correo<input id="correo" name="correo" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" ${DEMO ? 'readonly' : ''} value="${esc(c0)}"></label>
+    ${DEMO ? '' : `<label class="f" for="c1">Contraseña<input id="c1" name="c1" type="password" autocomplete="${crear ? 'new-password' : 'current-password'}" ${crear ? 'placeholder="Mínimo 10 caracteres"' : ''}></label>`}
+    ${crear ? '<label class="f" for="c2">Repítela<input id="c2" name="c2" type="password" autocomplete="new-password"></label>' : DEMO ? '' : AJENO}
+    <p class="err" role="alert"></p><button class="pri">${crear ? 'Crear cuenta' : 'Entrar'}</button>
+    ${NUBE?.registro ? `<button type="button" class="lnk" data-a="${crear ? 'a-entrar' : 'a-crear'}">${crear ? 'Ya tengo cuenta' : 'Crear mi cuenta'}</button>` : ''}</form></div>`;
+  const f = app.querySelector('form'), err = f.querySelector('.err'), b = f.querySelector('.pri'), e1 = f.elements;
+  f.onsubmit = async e => {
+    e.preventDefault(); err.textContent = '';
+    if (DEMO) return entrar({ datos: { ...vacio(), ...DEMO({ hoy, masDias, mesDe, masMes, diaEn }) }, ses: null });
+    const c = e1.correo.value.trim().toLowerCase(), k = e1.c1.value, txt = b.textContent;
+    const m = !/^\S+@\S+\.\S+$/.test(c) ? 'Escribe tu correo completo.' : crear ? malaClave(k, e1.c2.value) : k ? '' : 'Escribe tu contraseña.';
+    if (m) { err.textContent = m; return; }
+    b.disabled = true; b.textContent = 'Un momento…';
+    try { await (crear ? crearCuenta(c, k) : entrarCuenta(c, k, e1.visita.checked)); } catch (x) {
+      err.textContent = MALA.includes(x.codigo) ? 'El correo o la contraseña no son correctos.' : x.codigo === 'ILEGIBLE' ? 'Entraste, pero esta contraseña no abre tus datos.' : x.codigo === 'OTRA' ? 'Este dispositivo tiene cambios sin subir de otra cuenta. Entra primero con ella.' : ERRORES[x.codigo] || 'No se pudo entrar. Inténtalo de nuevo.';
+      b.disabled = false; b.textContent = txt;
+    }
+  };
+  if (!movil && !DEMO) (c0 ? e1.c1 : e1.correo).focus();
+}
+function formRecuperar() {
+  abrir('Recuperar cambios', `${campo('clave', 'Tu contraseña anterior', 'type="password" autocomplete="off" required')}<p class="mute">Se unen con lo que ya tienes. Si no los necesitas, elimínalos.</p>`, 'Recuperar', async d => {
+    let r; try { r = await abrirBoveda(JSON.parse(localStorage.getItem(VIEJA)), d.clave); } catch { return 'Esa contraseña no los abre.'; }
+    S = unir(S, r.datos); localStorage.removeItem(VIEJA); pintar(); guardar(); aviso('Cambios recuperados');
+  }, () => { localStorage.removeItem(VIEJA); pintar(); });
+}
+function bloquear() { if (!S || DEMO) return; S = null; ses = null; token = null; visto = undefined; estado = ''; clearTimeout(tSinc); if (NUBE && visita) { visita = false; enMemoria = null; } pantallaClave(); }
 function formClave() {
   if (DEMO) return aviso('En la vista de muestra no hay contraseña.');
   abrir('Cambiar contraseña', `${campo('actual', 'Contraseña actual', 'type="password" autocomplete="current-password" required')}${campo('n1', 'Nueva contraseña', 'type="password" autocomplete="new-password" required', 'Mínimo 10 caracteres')}${campo('n2', 'Repite la nueva', 'type="password" autocomplete="new-password" required')}<p class="mute">Las copias que ya hiciste siguen abriendo con la anterior. Haz una nueva al terminar.</p>`, 'Cambiar', async d => {
     const m = malaClave(d.n1, d.n2); if (m) return m;
     await cola; try { await abrirBoveda(leer(), d.actual); } catch { return 'La contraseña actual no es correcta.'; }
-    ses = await nuevaSesion(d.n1); await guardar(); aviso('Contraseña cambiada. Haz una copia nueva.');
+    if (NUBE) {
+      await sincronizar(); if (!S) return;
+      if (estado !== 'listo') return 'Necesitas conexión para cambiarla. Inténtalo de nuevo en un momento.';
+      const vieja = ses, n = await nuevaSesion(d.n1, correo);
+      // Sube primero los datos con las dos contraseñas: si algo se corta, cualquiera de las dos los abre.
+      cambiando = true;
+      const nuevo = await cifrar(S, n), previo = await cifrar(S, vieja);
+      try { visto = await subir(token, nuevo, visto, previo); token = ficha(await cuentaApi('update', { idToken: token.id, password: n.acceso })); } catch {
+        cambiando = false; token = null; pend = true; rev++; await sincronizar(); return 'No se pudo cambiar. Sigue valiendo la contraseña actual.';
+      }
+      ses = n; cambiando = false;
+    } else ses = await nuevaSesion(d.n1);
+    await guardar(); aviso('Contraseña cambiada. Haz una copia nueva.');
   });
 }
 
@@ -419,11 +612,14 @@ setInterval(() => { if (vencido()) bloquear(); }, 5000);
 document.addEventListener('visibilitychange', () => {
   // Tapa las cifras en la vista de apps abiertas.
   document.body.classList.toggle('veil', document.hidden && !DEMO);
-  if (!document.hidden) { if (vencido()) bloquear(); else if (S && !sheet.open) pintar(); }
+  if (document.hidden && pend) sincronizar();
+  if (!document.hidden) { if (vencido()) bloquear(); else { if (S && !sheet.open) pintar(); sincronizar(); } }
 });
 // Si otra pestaña guarda, esta se bloquea para no pisar los cambios.
-addEventListener('storage', e => { if (e.key === LLAVE && !visita) { if (S) { S = null; ses = null; } pantallaClave(); aviso('SBS cambió en otra pestaña. Vuelve a entrar.'); } });
-addEventListener('beforeunload', e => { if (visita && sinCopiar) e.preventDefault(); });
+addEventListener('storage', e => { if (e.key === LLAVE && !visita && NUBE) { if (S && e.newValue) sincronizar(); } else if (e.key === LLAVE && !visita) { if (S) { S = null; ses = null; } pantallaClave(); aviso('SBS cambió en otra pestaña. Vuelve a entrar.'); } });
+addEventListener('online', () => sincronizar());
+setInterval(() => { if (!document.hidden) sincronizar(); }, 45000);
+addEventListener('beforeunload', e => { if (visita && (NUBE ? pend : sinCopiar)) e.preventDefault(); });
 
 /* ---------- Acciones ---------- */
 const de = (l, i) => S[l].find(x => x.id === i);
@@ -438,14 +634,15 @@ const A = {
   recordar: d => { const x = de('deudas', d.id), l = []; for (let k = Math.min(28, x.dia); k <= x.dia; k++) l.push(k); formRecordar(eventosDeuda(x), `RRULE:FREQ=MONTHLY;${x.dia > 28 ? `BYMONTHDAY=${l};BYSETPOS=-1;` : ''}COUNT=${x.faltan ?? 12}`); },
   'recordar-deben': d => { const p = de('deben', d.id); formRecordar([{ uid: p.id, fecha: p.acuerdo, t: `Cobrar a ${p.nombre}: ${pesos(saldo(p))}` }]); },
   copia: hacerCopia, restaurar: () => formAbrirCopia(false), 'abrir-copia': () => formAbrirCopia(true), clave: formClave,
-  salir: () => { const s = () => { enMemoria = null; visita = false; S = ses = null; sinCopiar = false; pantallaClave(); }; sinCopiar ? abrir('Salir sin copia', '<p>Hiciste cambios que no están en ninguna copia. Si sales ahora se pierden.</p>', 'Salir de todos modos', () => { s(); }) : s(); },
-  'borrar-todo': () => DEMO ? aviso('En la vista de muestra no hay nada que borrar.') : abrir('Borrar todo', `<p>Se borra todo de este dispositivo y no se puede deshacer. Haz una copia antes si la necesitas.</p>${texto('ok', 'Escribe BORRAR para confirmar', '', 'required')}`, 'Borrar todo', async d => { if (d.ok.trim().toUpperCase() !== 'BORRAR') return 'Escribe BORRAR para confirmar.'; await cola; localStorage.removeItem(LLAVE); S = ses = null; pantallaClave(); })
+  sinc: () => sincronizar().then(() => S && aviso(TEXTO[estado])), 'a-crear': () => pantallaCuenta(true), 'a-entrar': () => pantallaCuenta(false), recuperar: formRecuperar,
+  salir: async () => { if (NUBE) await sincronizar(); if (!S) return; const s = () => { enMemoria = null; visita = false; S = ses = null; sinCopiar = false; pend = false; token = null; visto = undefined; estado = ''; pantallaClave(); }; (NUBE ? pend : sinCopiar) ? abrir('Salir sin guardar', '<p>Hay cambios que no se han subido ni están en una copia. Si sales ahora se pierden.</p>', 'Salir de todos modos', () => { s(); }) : s(); },
+  'borrar-todo': () => DEMO ? aviso('En la vista de muestra no hay nada que borrar.') : abrir('Borrar todo', `<p>Se borra todo de este dispositivo y no se puede deshacer. Haz una copia antes si la necesitas.</p>${texto('ok', 'Escribe BORRAR para confirmar', '', 'required')}`, 'Borrar todo', async d => { if (d.ok.trim().toUpperCase() !== 'BORRAR') return 'Escribe BORRAR para confirmar.'; S = ses = null; await cola; localStorage.removeItem(LLAVE); localStorage.removeItem(VIEJA); token = null; visto = undefined; pend = false; estado = ''; pantallaClave(); })
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a]?.(b.dataset); });
 document.addEventListener('change', e => { if (e.target.id === 'bloqueo') cambiar(() => S.cfg.bloqueo = +e.target.value); });
 
-if (DEMO) { S = { ...vacio(), ...DEMO({ hoy, masDias, mesDe, masMes, diaEn }) }; pintar(); } else {
-  pantallaClave();
+pantallaClave();
+if (!DEMO) {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 }
