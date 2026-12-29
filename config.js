@@ -4,4 +4,4 @@
    Con null, la app funciona solo en este dispositivo.
    Ejemplo: window.SBS_NUBE = { proyecto: 'sbs-xxxxx', llave: 'AIza...', registro: true };
    Después de crear la cuenta, cambia registro a false. */
-window.SBS_NUBE = { proyecto: 'sbs-cuentas', llave: 'AIzaSyCIHAjqgTIKp2JSXXUnGGvwGiA3NNgpH2o', registro: true };
+window.SBS_NUBE = { proyecto: 'sbs-cuentas', llave: 'AIzaSyCIHAjqgTIKp2JSXXUnGGvwGiA3NNgpH2o', registro: false };

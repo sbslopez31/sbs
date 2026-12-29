@@ -555,12 +555,12 @@ async function crearCuenta(c, clave) {
 function pantallaCuenta(crear) {
   sheet.close(); sheet.innerHTML = ''; toastEl.textContent = '';
   const movil = matchMedia('(pointer:coarse)').matches, c0 = DEMO ? 'tu@correo.com' : leer()?.correo || '';
-  app.innerHTML = `<div class="lock"><form novalidate><div class="logo">${LOGO}</div><h1>${crear ? 'Crea tu cuenta' : 'Entra a tu cuenta'}</h1>
-    ${crear ? '<p>Nadie puede recuperar tu contraseña ni leer tus datos sin ella. Guárdala en tu gestor de contraseñas.</p>' : ''}
-    ${DEMO ? '<p class="tip">Es una muestra: toca Entrar, no hace falta escribir nada.</p>' : ''}
+  const ver = '<button type="button" class="ver" data-a="ver-clave" aria-label="Mostrar contraseña">' + svg('ojo') + '</button>';
+  app.innerHTML = `<div class="lock cuenta"><form novalidate><div class="logo">${LOGO}</div><h1>${crear ? 'Crea tu cuenta' : 'Entra a tu cuenta'}</h1>
+    ${crear ? '<p>Nadie puede recuperar tu contraseña ni leer tus datos sin ella. Guárdala bien.</p>' : DEMO ? '<p>Es una muestra. Toca Entrar.</p>' : ''}
     <label class="f" for="correo">Correo<input id="correo" name="correo" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" ${DEMO ? 'readonly' : ''} value="${esc(c0)}"></label>
-    ${DEMO ? '' : `<label class="f" for="c1">Contraseña<input id="c1" name="c1" type="password" autocomplete="${crear ? 'new-password' : 'current-password'}" ${crear ? 'placeholder="Mínimo 10 caracteres"' : ''}></label>`}
-    ${crear ? '<label class="f" for="c2">Repítela<input id="c2" name="c2" type="password" autocomplete="new-password"></label>' : DEMO ? '' : AJENO}
+    <div class="pw"><label class="f" for="c1">Contraseña<input id="c1" name="c1" type="password" ${DEMO ? 'readonly value="muestra123" autocomplete="off"' : `autocomplete="${crear ? 'new-password' : 'current-password'}"`} ${crear ? 'placeholder="Mínimo 10 caracteres"' : ''}></label>${DEMO ? '' : ver}</div>
+    ${crear ? '<label class="f" for="c2">Repítela<input id="c2" name="c2" type="password" autocomplete="new-password"></label>' : '<label class="chk"><input type="checkbox" name="visita"><span>No guardar nada en este equipo</span></label>'}
     <p class="err" role="alert"></p><button class="pri">${crear ? 'Crear cuenta' : 'Entrar'}</button>
     ${NUBE?.registro ? `<button type="button" class="lnk" data-a="${crear ? 'a-entrar' : 'a-crear'}">${crear ? 'Ya tengo cuenta' : 'Crear mi cuenta'}</button>` : ''}</form></div>`;
   const f = app.querySelector('form'), err = f.querySelector('.err'), b = f.querySelector('.pri'), e1 = f.elements;
@@ -635,7 +635,8 @@ const A = {
   recordar: d => { const x = de('deudas', d.id), l = []; for (let k = Math.min(28, x.dia); k <= x.dia; k++) l.push(k); formRecordar(eventosDeuda(x), `RRULE:FREQ=MONTHLY;${x.dia > 28 ? `BYMONTHDAY=${l};BYSETPOS=-1;` : ''}COUNT=${x.faltan ?? 12}`); },
   'recordar-deben': d => { const p = de('deben', d.id); formRecordar([{ uid: p.id, fecha: p.acuerdo, t: `Cobrar a ${p.nombre}: ${pesos(saldo(p))}` }]); },
   copia: hacerCopia, restaurar: () => formAbrirCopia(false), 'abrir-copia': () => formAbrirCopia(true), clave: formClave,
-  sinc: () => sincronizar().then(() => S && aviso(TEXTO[estado])), 'a-crear': () => pantallaCuenta(true), 'a-entrar': () => pantallaCuenta(false), recuperar: formRecuperar,
+  sinc: () => sincronizar().then(() => S && aviso(TEXTO[estado])), 'ver-clave': () => { const v = $('#c1').type === 'password'; for (const i of app.querySelectorAll('#c1,#c2')) i.type = v ? 'text' : 'password'; const b = app.querySelector('.ver'); b.innerHTML = svg(v ? 'noojo' : 'ojo'); b.setAttribute('aria-label', v ? 'Ocultar contraseña' : 'Mostrar contraseña'); },
+  'a-crear': () => pantallaCuenta(true), 'a-entrar': () => pantallaCuenta(false), recuperar: formRecuperar,
   salir: async () => { if (NUBE) await sincronizar(); if (!S) return; const s = () => { enMemoria = null; visita = false; S = ses = null; sinCopiar = false; pend = false; token = null; visto = undefined; estado = ''; pantallaClave(); }; (NUBE ? pend : sinCopiar) ? abrir('Salir sin guardar', '<p>Hay cambios que no se han subido ni están en una copia. Si sales ahora se pierden.</p>', 'Salir de todos modos', () => { s(); }) : s(); },
   'borrar-todo': () => DEMO ? aviso('En la vista de muestra no hay nada que borrar.') : abrir('Borrar todo', `<p>Se borra todo de este dispositivo y no se puede deshacer. Haz una copia antes si la necesitas.</p>${texto('ok', 'Escribe BORRAR para confirmar', '', 'required')}`, 'Borrar todo', async d => { if (d.ok.trim().toUpperCase() !== 'BORRAR') return 'Escribe BORRAR para confirmar.'; S = ses = null; await cola; localStorage.removeItem(LLAVE); localStorage.removeItem(VIEJA); token = null; visto = undefined; pend = false; estado = ''; pantallaClave(); })
 };
