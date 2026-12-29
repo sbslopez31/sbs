@@ -1,6 +1,6 @@
 // Guarda la app (nunca los datos) para que abra sin internet.
 // Al publicar cambios, sube el número de VERSION.
-const VERSION = 'sbs-7';
+const VERSION = 'sbs-8';
 const ARCHIVOS = ['./', 'index.html', 'style.css', 'config.js', 'app.js', 'manifest.webmanifest', 'fonts/figtree.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
