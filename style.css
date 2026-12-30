@@ -152,3 +152,6 @@ dialog{margin:auto;width:480px;border-radius:22px}dialog form{padding:24px}
 .hero .hecho{color:#d3dfe6;margin:-12px 0 18px}.saldo{display:flex;align-items:baseline;justify-content:space-between;gap:14px;border-top:1px solid #ffffff2e;padding:14px 0 10px;color:#d3dfe6;font-size:15px}.saldo b{color:#fff;font-size:21px;letter-spacing:-.02em;white-space:nowrap}
 .nueva{background:var(--soft);color:var(--ink);margin:calc(12px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 12px max(18px,env(safe-area-inset-left))}
 .nueva .sec{background:var(--pri);color:var(--pritx);flex:none}
+/* iPhone, app instalada: si la página no alcanza a desplazarse, iOS mide la pantalla sin la barra de estado y sube lo que va fijo abajo.
+   Con esta altura todas las secciones se desplazan un poco y el menú queda siempre en el borde. */
+@media(max-width:899px){html,.shell{min-height:calc(100% + env(safe-area-inset-top))}.lock{min-height:calc(100dvh + env(safe-area-inset-top))}}

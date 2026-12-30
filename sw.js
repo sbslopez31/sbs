@@ -1,6 +1,6 @@
 // Guarda la app (nunca los datos) para que abra sin internet.
 // Al publicar cambios, sube el número de VERSION aquí y en app.js.
-const VERSION = 'sbs-15';
+const VERSION = 'sbs-16';
 const ARCHIVOS = ['./', 'index.html', 'style.css', 'config.js', 'app.js', 'manifest.webmanifest', 'fonts/figtree.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 // Si el servidor todavía entrega la app anterior, la instalación falla y el navegador lo intenta más tarde.
 self.addEventListener('install', e => e.waitUntil((async () => {
