@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const DEMO = window.SBS_DEMO || null;
 // Igual a la VERSION de sw.js: si no coinciden, la versión nueva no se instala.
-const VERSION = 'sbs-16';
+const VERSION = 'sbs-17';
 const NUBE = !DEMO && window.SBS_NUBE || null;
 const LLAVE = 'sbs.boveda', VIEJA = LLAVE + '.anterior', ITER = 600000;
 
@@ -357,7 +357,7 @@ const V = {
     const tarj = Object.fromEntries(S.deudas.map(d => [d.id, d.nombre]));
     return cab('Movimientos') + `<main class="movs"><div><div class="month"><button data-a="mes" data-n="-1" aria-label="Mes anterior">‹</button><b>${nomMes(mesVisto)}</b><button data-a="mes" data-n="1" aria-label="Mes siguiente">›</button></div>
       <div class="sum"><span class="mute">Ingresos<b class="num ent">${$$(suma(i, m => m.monto))}</b></span><span class="mute">Gastos<b class="num">${$$(suma(g, m => m.monto))}</b></span></div><br>
-      ${grupos.length ? grupos.map(gr => `<p class="mute">${larga(gr[0].fecha)}</p><ul>${gr.map(m => `<li class="row"><button class="go" data-a="editar-mov" data-id="${m.id}"><span class="tx"><b>${esc(m.desc || m.cat)}</b><span class="mute">${esc(m.desc ? m.cat : m.t === 'g' ? 'Gasto' : 'Ingreso')}${m.con && tarj[m.con] ? ', con ' + esc(tarj[m.con]) : ''}${m.fijo ? ', fijo' : ''}</span></span><span class="amt num ${m.t === 'i' ? 'ent' : ''}">${m.t === 'i' ? '+' : ''}${$$(m.monto)}</span></button></li>`).join('')}</ul><br>`).join('') : vacioBox('No hay nada anotado en este mes.', 'nuevo-mov', 'Anotar gasto o ingreso')}</div>
+      ${grupos.length ? grupos.map(gr => `<p class="mute">${larga(gr[0].fecha)}</p><ul>${gr.map(m => `<li class="row"><button class="go" data-a="editar-mov" data-id="${m.id}"><span class="tx"><b>${esc(m.desc || m.cat)}</b><span class="mute">${esc(m.desc ? m.cat : m.t === 'g' ? 'Gasto' : 'Ingreso')}${m.con && tarj[m.con] ? ', con ' + esc(tarj[m.con]) : ''}${m.fijo ? ', fijo' : ''}</span></span><span class="amt num ${m.t === 'i' ? 'ent' : ''}">${m.t === 'i' ? '+' : '-'}${$$(m.monto)}</span></button></li>`).join('')}</ul><br>`).join('') : vacioBox('No hay nada anotado en este mes.', 'nuevo-mov', 'Anotar gasto o ingreso')}</div>
       <div class="side">${i.length ? `<section><div class="h"><h2>Cuánto ganas por cada cosa</h2></div>${barras(agrupar(i))}</section>` : ''}${g.length ? `<section><div class="h"><h2>Gastos por categoría</h2></div>${barras(agrupar(g), 'gastos')}</section>` : ''}
       </div></main>`;
   },
@@ -412,7 +412,7 @@ const V = {
   },
   ingresos() {
     const l = ingresosFijos(), t = suma(l, g => g.mes);
-    return cab('Ingresos fijos') + `<main>${l.length ? `<div><p class="mute">Recibes cada mes</p><p class="total num">${$$(t)}</p></div>` : ''}<div class="cards">${l.map(g => `<article class="card"><div class="top"><span><b>${esc(g.nombre)}</b>${g.desc ? `<br><span class="mute">${esc(g.desc)}</span>` : ''}</span><button class="lnk" data-a="editar-ingreso" data-id="${g.id}">Editar</button></div>
+    return cab('Ingresos fijos') + `<main>${l.length ? `<div><p class="mute">Recibes cada mes</p><p class="total num recibe">${$$(t)}</p></div>` : ''}<div class="cards">${l.map(g => `<article class="card"><div class="top"><span><b>${esc(g.nombre)}</b>${g.desc ? `<br><span class="mute">${esc(g.desc)}</span>` : ''}</span><button class="lnk" data-a="editar-ingreso" data-id="${g.id}">Editar</button></div>
       <div><p class="val num">${g.prox ? $$(g.monto) : 'Terminado'}</p><p class="mute">${g.l.length > 1 ? `Dos veces al mes, el ${g.l[0].dia} y el ${g.l[1].dia}` : `Cada mes, el día ${g.l[0].dia}`}</p></div>
       ${g.prox ? `<dl><div><dt>Próximo pago</dt><dd>${larga(g.prox)}</dd></div><div><dt>Duración</dt><dd>${g.fin ? `${g.quedan === 1 ? 'Queda 1 mes' : `Quedan ${g.quedan} meses`}, hasta ${nomMes(g.fin)}` : 'Tiempo indefinido'}</dd></div></dl>` : ''}</article>`).join('')}</div>
       ${l.length ? '<div class="pie"><button class="sec" data-a="nuevo-ingreso">Agregar ingreso fijo</button><p class="mute">Cada pago se anota solo en Movimientos cuando llega su fecha. No lo anotes otra vez.</p></div>' : vacioBox('Agrega tu salario o tus contratos: cuánto recibes, qué días y por cuánto tiempo. SBS los anota solos en cada fecha.', 'nuevo-ingreso', 'Agregar ingreso fijo')}</main>`;

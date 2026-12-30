@@ -155,3 +155,4 @@ dialog{margin:auto;width:480px;border-radius:22px}dialog form{padding:24px}
 /* iPhone, app instalada: si la página no alcanza a desplazarse, iOS mide la pantalla sin la barra de estado y sube lo que va fijo abajo.
    Con esta altura todas las secciones se desplazan un poco y el menú queda siempre en el borde. */
 @media(max-width:899px){html,.shell{min-height:calc(100% + env(safe-area-inset-top))}.lock{min-height:calc(100dvh + env(safe-area-inset-top))}}
+.total.recibe{color:light-dark(#1b7a43,#6fd39b)}
