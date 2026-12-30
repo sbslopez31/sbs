@@ -796,7 +796,10 @@ function formAbrirCopia(primera) {
 /* ---------- Entrada y bloqueo ---------- */
 const instalada = () => matchMedia('(display-mode:standalone)').matches || navigator.standalone;
 function entrar(r) { S = r.datos; ses = r.ses; S.cfg = { bloqueo: 5, copia: null, ...S.cfg }; vista = 'inicio'; mesVisto = mesDe(hoy()); ultimo = Date.now(); pintar(); scrollTo(0, 0); if (!visita) navigator.storage?.persist?.().catch(() => {}); }
+// Dentro de otra página no se pide la contraseña: podría ser una copia que intenta robarla.
+const ajena = !DEMO && self !== top;
 function pantallaClave() {
+  if (ajena) { app.innerHTML = '<div class="lock"><form><p>Por seguridad, SBS solo abre en su propia página.</p><a class="btn" target="_blank" rel="noopener" href="./">Abrir SBS</a></form></div>'; return; }
   if (NUBE || DEMO) return pantallaCuenta(false);
   sheet.close(); sheet.innerHTML = ''; toastEl.textContent = '';
   const nueva = !leer(), movil = matchMedia('(pointer:coarse)').matches;
