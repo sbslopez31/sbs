@@ -160,3 +160,4 @@ dialog{margin:auto;width:480px;border-radius:22px}dialog form{padding:24px}
 .cats .track,.prog{background:light-dark(#dce3e8,#0c3b54)}
 .total:not(.deuda){color:var(--favor)}
 .dias{font-size:19px;font-weight:700;margin-bottom:8px}
+.pagos{margin-bottom:12px}.pagos .month{margin:0}details{margin-top:12px}summary{cursor:pointer;padding:10px 0;font-weight:600;color:var(--link,inherit)}h3{font-size:16px;margin:22px 0 4px}
