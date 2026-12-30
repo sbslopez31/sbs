@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const DEMO = window.SBS_DEMO || null;
 // Igual a la VERSION de sw.js: si no coinciden, la versión nueva no se instala.
-const VERSION = 'sbs-17';
+const VERSION = 'sbs-18';
 const NUBE = !DEMO && window.SBS_NUBE || null;
 const LLAVE = 'sbs.boveda', VIEJA = LLAVE + '.anterior', ITER = 600000;
 
@@ -59,9 +59,13 @@ async function cifrar(datos, s) {
   return { app: 'SBS', v: 1, iter: s.iter, sal: b64(s.sal), iv: b64(iv), ct: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, s.key, zip)) };
 }
 const sana = b => b && b.app === 'SBS' && b.v === 1 && b.iter >= 1e5 && b.iter <= 5e6;
+// Los campos internos (ids, fechas, números) nunca llevan estos signos. Se quitan por si una copia alterada los trae
+// para meter código en la página. Los textos que escribes no se tocan: esos se escapan al mostrarlos.
+const INTERNOS = new Set('id t tipo grupo con mov fijo fecha prox acuerdo hecho fin ini dia cada faltan monto cuota meta saldo cupo usado usadoT plan pagado m c v copia bloqueo contar fija sinPlan seguro'.split(' '));
+const limpio = (k, v) => typeof v === 'string' && INTERNOS.has(k) ? v.replace(/[<>"'&`]/g, '') : v;
 async function descifrar(b, s) {
   const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(b.iv) }, s.key, deB64(b.ct)));
-  const d = JSON.parse(new TextDecoder().decode(await flujo(pt, new DecompressionStream('gzip'))));
+  const d = JSON.parse(new TextDecoder().decode(await flujo(pt, new DecompressionStream('gzip'))), limpio);
   if (d.v !== 1 || !LISTAS.every(k => Array.isArray(d[k]))) throw new Error('formato');
   return { ...vacio(), ...d };
 }
