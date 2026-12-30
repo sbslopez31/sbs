@@ -308,7 +308,6 @@ const I = {
   ingresos: '<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5M4 15v3a3 3 0 003 3h10a3 3 0 003-3v-3"/>',
   gastos: '<path d="M4 10a8 8 0 0114-3.500l2 2M20 4v4.500h-4.500M20 14a8 8 0 01-14 3.500l-2-2M4 20v-4.500h4.500"/>',
   ahorros: '<path d="M3.500 12.500c0-3.800 3.500-6.500 8-6.500 1.500 0 2.900.3 4.100.8L18.500 5v3.400c.9.8 1.500 1.700 1.800 2.600h1.200v4h-1.700c-.6 1-1.400 1.700-2.300 2.300V20h-3v-1.500a14 14 0 01-5 0V20h-3v-2.900c-1.900-1.100-3-2.700-3-4.600z"/><path d="M10 9.300c1.300-.3 2.700-.3 4 0"/>',
-  masmenu: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   pendientes: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   mas: '<path d="M12 5v14M5 12h14"/>', ojo: '<path d="M2 12c4-8 16-8 20 0-4 8-16 8-20 0z"/><circle cx="12" cy="12" r="3"/>', noojo: '<path d="M2 12c4-8 16-8 20 0-4 8-16 8-20 0zM4 4l16 16"/>',
   opciones: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', candado: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>'
@@ -453,12 +452,29 @@ const agrupar = l => { const o = new Map(); for (const m of l) { const k = m.cat
 const barras = (l, k) => `<ul class="cats ${k || ''}">${l.map(([k, n]) => `<li><span>${esc(k)}</span><b class="num">${$$(n)}</b><span class="track"><i data-w="${n / l[0][1] * 100}"></i></span></li>`).join('')}</ul>`;
 const anchos = r => r.querySelectorAll('[data-w]').forEach(e => e.style.width = e.dataset.w + '%');
 
+let vistaMenu = null;
+// Difumina el borde por donde todavía hay secciones.
+const bordes = t => { t.classList.toggle('izq', t.scrollLeft > 4); t.classList.toggle('der', t.scrollLeft < t.scrollWidth - t.clientWidth - 4); };
+addEventListener('resize', () => { const t = app.querySelector('.tira'); if (t) bordes(t); });
 function pintar() {
   if (!S) return;
   if (pasarGastos() + ponerAlDia()) guardar();
-  const b = (v, t, ex) => `<button data-a="ir" data-v="${v}" class="${ex ? 'ex' : ''}" ${vista === v ? 'aria-current="page"' : ''}>${svg(v)}${t}</button>`;
-  app.innerHTML = `<div class="shell">${DEMO ? '<p class="demo">Vista de muestra con datos inventados. No escribas aquí tus datos reales.</p>' : visita ? '<p class="demo">Modo visita: nada se guarda en este equipo.</p>' : ''}${V[vista]()}</div>
-  <nav aria-label="Principal"><span class="brand">${LOGO}</span>${b('inicio', 'Inicio')}${b('mov', 'Movimientos')}${b('ahorros', 'Ahorros')}${b('deudas', 'Deudas')}${b('gastos', 'Gastos fijos', 1)}${b('ingresos', 'Ingresos', 1)}${b('pendientes', 'Pendientes', 1)}${b('deben', 'Me deben', 1)}<button class="masbtn" data-a="menu" ${/^(gastos|ingresos|pendientes|deben|opciones)$/.test(vista) ? 'aria-current="page"' : ''}>${svg('masmenu')}Más</button></nav>${vista === 'opciones' ? '' : `<button class="add" data-a="mas" aria-label="Anotar">${svg('mas')}<span>Anotar</span></button>`}`;
+  // El menú se arma una sola vez y se conserva: si se rehiciera, un cambio que llega de otro dispositivo cortaría el deslizamiento.
+  if (!app.querySelector('nav')) {
+    const b = (v, t, c = '') => `<button data-a="ir" data-v="${v}" class="${c}"><span class="ic">${svg(v)}</span>${t}</button>`;
+    app.innerHTML = `<div class="shell"></div>
+  <nav aria-label="Principal"><span class="brand">${LOGO}</span><div class="tira">${b('inicio', 'Inicio')}${b('mov', 'Movimientos')}${b('gastos', 'Gastos fijos')}${b('ahorros', 'Ahorros')}${b('deudas', 'Deudas')}${b('ingresos', 'Ingresos')}${b('pendientes', 'Pendientes')}${b('deben', 'Me deben')}${b('opciones', 'Copia', 'movil')}</div></nav><button class="add" data-a="mas" aria-label="Anotar">${svg('mas')}<span>Anotar</span></button>`;
+    const t = app.querySelector('.tira'); t.addEventListener('scroll', () => bordes(t), { passive: true }); vistaMenu = null;
+  }
+  app.querySelector('.shell').innerHTML = `${DEMO ? '<p class="demo">Vista de muestra con datos inventados. No escribas aquí tus datos reales.</p>' : visita ? '<p class="demo">Modo visita: nada se guarda en este equipo.</p>' : ''}${V[vista]()}`;
+  app.querySelector('.add').hidden = vista === 'opciones';
+  if (vistaMenu !== vista) {
+    const t = app.querySelector('.tira'); let x;
+    for (const e of t.children) if (e.dataset.v === vista) { x = e; e.setAttribute('aria-current', 'page'); } else e.removeAttribute('aria-current');
+    // Deja la sección elegida en el centro de la barra.
+    t.scrollTo({ left: x.offsetLeft - (t.clientWidth - x.offsetWidth) / 2, behavior: vistaMenu && !matchMedia('(prefers-reduced-motion:reduce)').matches ? 'smooth' : 'instant' });
+    vistaMenu = vista; bordes(t);
+  }
   anchos(app);
 }
 
@@ -619,10 +635,6 @@ function formPagoTrabajo(p) {
 function verAbono(p, a) {
   if (a.mov && S.mov.some(m => m.id === a.mov)) return formMov(S.mov.find(m => m.id === a.mov));
   abrir('Pago recibido', `<p><b class="num">${pesos(a.monto)}</b><br><span class="mute">${larga(a.fecha)}. No está enlazado a un ingreso en Movimientos.</span></p>`, '', null, () => cambiar(() => { const q = S.deben.find(y => y.id === p.id); quitarPago(q, a); }, 'Pago eliminado'));
-}
-function formMenu() {
-  const f = (v, t, n) => `<button type="button" data-a="ir" data-v="${v}" ${vista === v ? 'aria-current="page"' : ''}>${svg(v)}<span>${t}</span>${n ? `<b class="num">${$$(n)}</b>` : ''}</button>`;
-  abrir('Más', `<div class="menu">${f('gastos', 'Gastos fijos', suma(gastosFijos(), alMes))}${f('ingresos', 'Ingresos fijos', suma(ingresosFijos(), g => g.mes))}${f('pendientes', 'Pendientes', suma(S.deben.filter(esTrabajo), saldo))}${f('deben', 'Me deben', suma(S.deben.filter(p => !p.tipo), saldo))}${f('opciones', 'Copia y seguridad')}</div>`);
 }
 function formMarrano(p) {
   abrir(p ? 'Editar marrano' : 'Nuevo marrano', `${texto('nombre', '¿Para qué es?', p?.nombre, 'required placeholder="Ej.: viaje, emergencias"')}${plata('ini', p ? 'Lo que ya tenías al crearlo' : 'Cuánto tienes ya ahorrado', p?.ini, 'Lo guardado de antes. No cambia lo que te queda libre.')}${plata('meta', 'Meta (opcional)', p?.meta)}${p && ahorrado(p) ? '<p class="mute">Si lo eliminas, lo que metiste este mes vuelve a tu plata libre. Para pasar la plata a otro marrano, usa Sacar.</p>' : ''}`, 'Guardar', d => {
@@ -940,7 +952,7 @@ addEventListener('beforeunload', e => { if (visita && (NUBE ? pend : sinCopiar))
 /* ---------- Acciones ---------- */
 const de = (l, i) => S[l].find(x => x.id === i);
 const A = {
-  menu: formMenu, 'nuevo-marrano': () => formMarrano(), 'editar-marrano': d => formMarrano(de('deben', d.id)), meter: d => formMeter(de('deben', d.id)), sacar: d => formSacar(de('deben', d.id)),
+  'nuevo-marrano': () => formMarrano(), 'editar-marrano': d => formMarrano(de('deben', d.id)), meter: d => formMeter(de('deben', d.id)), sacar: d => formSacar(de('deben', d.id)),
   'ver-ahorro': d => { const p = de('deben', d.id); verAhorro(p, p.movs.find(x => x.id === d.n)); },
   ir: d => { if (sheet.open) sheet.close(); vista = d.v; pintar(); scrollTo(0, 0); }, ojo: () => { oculto = !oculto; pintar(); }, bloquear, mes: d => { mesVisto = masMes(mesVisto, +d.n); pintar(); },
   'mes-pagos': d => { mesPagos = masMes(mesPagos, +d.n); pintar(); },
