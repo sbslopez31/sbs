@@ -150,3 +150,5 @@ dialog{margin:auto;width:480px;border-radius:22px}dialog form{padding:24px}
 .dias{font-size:19px;font-weight:700;margin-bottom:8px}
 .pagos{margin-bottom:12px}.pagos .month{margin:0}details{margin-top:12px}summary{cursor:pointer;padding:10px 0;font-weight:600;color:var(--link,inherit)}h3{font-size:16px;margin:22px 0 4px}
 .hero .hecho{color:#d3dfe6;margin:-12px 0 18px}.saldo{display:flex;align-items:baseline;justify-content:space-between;gap:14px;border-top:1px solid #ffffff2e;padding:14px 0 10px;color:#d3dfe6;font-size:15px}.saldo b{color:#fff;font-size:21px;letter-spacing:-.02em;white-space:nowrap}
+.nueva{background:var(--soft);color:var(--ink);margin:calc(12px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 12px max(18px,env(safe-area-inset-left))}
+.nueva .sec{background:var(--pri);color:var(--pritx);flex:none}

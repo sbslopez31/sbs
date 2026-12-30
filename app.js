@@ -4,6 +4,8 @@
 const $ = s => document.querySelector(s);
 const app = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
 const DEMO = window.SBS_DEMO || null;
+// Igual a la VERSION de sw.js: si no coinciden, la versión nueva no se instala.
+const VERSION = 'sbs-15';
 const NUBE = !DEMO && window.SBS_NUBE || null;
 const LLAVE = 'sbs.boveda', VIEJA = LLAVE + '.anterior', ITER = 600000;
 
@@ -445,7 +447,7 @@ const V = {
       ${NUBE ? `<div><h2>Tu cuenta</h2><p>${esc(correo)}</p><p class="mute">${TEXTO[estado]}</p><p>Entra con el mismo correo y contraseña en cualquier celular o computador.</p><button class="sec" data-a="sinc">Sincronizar ahora</button></div>` : `<div><h2>Usar en otro dispositivo</h2><p>Haz una copia aquí, ábrela allá con la misma contraseña y sigue. Los dos no se actualizan solos: trabaja siempre desde la copia más reciente.</p></div>`}
       <div><h2>Bloqueo automático</h2><label class="f" for="bloqueo">Pedir la contraseña después de<select id="bloqueo">${[1, 5, 15, 30].map(n => `<option value="${n}" ${S.cfg.bloqueo === n ? 'selected' : ''}>${n} ${n === 1 ? 'minuto' : 'minutos'} sin usarla</option>`).join('')}</select></label></div>
       <div><h2>Contraseña</h2><p>Nadie puede recuperarla por ti. Si la olvidas, no se pueden abrir los datos ni las copias.</p><button class="sec" data-a="clave">Cambiar contraseña</button></div>
-      ${visita ? '<div><h2>Modo visita</h2><p>Nada se está guardando en este equipo. ' + (NUBE ? 'Los cambios van directo a tu cuenta.' : 'Haz una copia antes de salir si cambiaste algo.') + '</p><button class="sec" data-a="salir">Salir y borrar de aquí</button></div>' : '<div><h2>Borrar de este dispositivo</h2><p>Quita los datos de SBS de este navegador. ' + (NUBE ? 'Tu cuenta y tus copias no se tocan.' : 'Tus copias no se tocan.') + '</p><button class="sec dan" data-a="borrar-todo">Borrar todo</button></div>'}</div></main>`;
+      ${visita ? '<div><h2>Modo visita</h2><p>Nada se está guardando en este equipo. ' + (NUBE ? 'Los cambios van directo a tu cuenta.' : 'Haz una copia antes de salir si cambiaste algo.') + '</p><button class="sec" data-a="salir">Salir y borrar de aquí</button></div>' : '<div><h2>Borrar de este dispositivo</h2><p>Quita los datos de SBS de este navegador. ' + (NUBE ? 'Tu cuenta y tus copias no se tocan.' : 'Tus copias no se tocan.') + '</p><button class="sec dan" data-a="borrar-todo">Borrar todo</button></div>'}${DEMO ? '' : `<div><h2>Versión</h2><p>Tienes la ${VERSION.slice(4)}. Las nuevas llegan solas cuando abres la app con internet.</p><button class="sec" data-a="ver-version">Buscar actualización</button></div>`}</div></main>`;
   }
 };
 const vacioBox = (t, a, b) => `<div class="empty">${t}<button class="sec" data-a="${a}">${b}</button></div>`;
@@ -467,7 +469,7 @@ function pintar() {
   <nav aria-label="Principal"><span class="brand">${LOGO}</span><div class="tira">${b('inicio', 'Inicio')}${b('mov', 'Movimientos')}${b('gastos', 'Gastos fijos')}${b('ahorros', 'Ahorros')}${b('deudas', 'Deudas')}${b('ingresos', 'Ingresos')}${b('pendientes', 'Pendientes')}${b('deben', 'Me deben')}${b('opciones', 'Copia', 'movil')}</div></nav><button class="add" data-a="mas" aria-label="Anotar">${svg('mas')}<span>Anotar</span></button>`;
     const t = app.querySelector('.tira'); t.addEventListener('scroll', () => bordes(t), { passive: true }); vistaMenu = null;
   }
-  app.querySelector('.shell').innerHTML = `${DEMO ? '<p class="demo">Vista de muestra con datos inventados. No escribas aquí tus datos reales.</p>' : visita ? '<p class="demo">Modo visita: nada se guarda en este equipo.</p>' : ''}${V[vista]()}`;
+  app.querySelector('.shell').innerHTML = `${DEMO ? '<p class="demo">Vista de muestra con datos inventados. No escribas aquí tus datos reales.</p>' : visita ? '<p class="demo">Modo visita: nada se guarda en este equipo.</p>' : ''}${hayNueva && !visita ? '<div class="warn nueva"><span>Hay una versión nueva de SBS. Al actualizar te pide la contraseña otra vez.</span><button class="sec" data-a="actualizar">Actualizar</button></div>' : ''}${V[vista]()}`;
   app.querySelector('.add').hidden = vista === 'opciones';
   if (vistaMenu !== vista) {
     const t = app.querySelector('.tira'); let x;
@@ -912,7 +914,7 @@ function formRecuperar() {
     S = unir(S, r.datos); localStorage.removeItem(VIEJA); pintar(); guardar(); aviso('Cambios recuperados');
   }, () => { localStorage.removeItem(VIEJA); pintar(); });
 }
-function bloquear() { if (!S || DEMO) return; S = null; ses = null; token = null; visto = undefined; estado = ''; clearTimeout(tSinc); if (NUBE && visita) { visita = false; enMemoria = null; } pantallaClave(); }
+function bloquear() { if (!S || DEMO) return; S = null; ses = null; token = null; visto = undefined; estado = ''; clearTimeout(tSinc); if (NUBE && visita) { visita = false; enMemoria = null; } pantallaClave(); ponerNueva(); }
 function formClave() {
   if (DEMO) return aviso('En la vista de muestra no hay contraseña.');
   abrir('Cambiar contraseña', `${campo('actual', 'Contraseña actual', 'type="password" autocomplete="current-password" required')}${campo('n1', 'Nueva contraseña', 'type="password" autocomplete="new-password" required', 'Mínimo 10 caracteres')}${campo('n2', 'Repite la nueva', 'type="password" autocomplete="new-password" required')}<p class="mute">Las copias que ya hiciste siguen abriendo con la anterior. Haz una nueva al terminar.</p>`, 'Cambiar', async d => {
@@ -934,6 +936,25 @@ function formClave() {
   });
 }
 
+/* ---------- Versiones nuevas ---------- */
+// La versión nueva se instala aparte y se usa al recargar. Recargar pide la contraseña, así que solo se hace solo
+// en la pantalla de entrada y sin nada escrito. Con la app abierta se avisa, y se aplica al bloquearse.
+let hayNueva = false, registro = null, revisada = 0;
+function buscarNueva() {
+  if (!registro || Date.now() - revisada < 60000) return;
+  revisada = Date.now(); registro.update().catch(() => { revisada = 0; });
+}
+function ponerNueva() {
+  if (!hayNueva || S || visita || sheet.open || app.querySelector('.pri:disabled') || [...app.querySelectorAll('#c1,#c2')].some(i => i.value)) return false;
+  hayNueva = false; cola.then(() => location.reload()); return true;
+}
+async function verVersion() {
+  if (!registro) return aviso('Aquí no se puede revisar. Cierra la app y ábrela de nuevo.');
+  aviso('Buscando…');
+  try { await registro.update(); } catch { return aviso('No se pudo revisar. Mira tu conexión.'); }
+  if (hayNueva || registro.installing || registro.waiting) aviso('Hay una versión nueva. Se está preparando.'); else aviso('Ya tienes la última versión.');
+}
+
 let ultimo = Date.now();
 for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => { if (!vencido()) ultimo = Date.now(); }, { passive: true, capture: true });
 const vencido = () => S && !DEMO && Date.now() - ultimo > S.cfg.bloqueo * 60000;
@@ -942,7 +963,7 @@ document.addEventListener('visibilitychange', () => {
   // Tapa las cifras en la vista de apps abiertas.
   document.body.classList.toggle('veil', document.hidden && !DEMO);
   if (document.hidden && pend) sincronizar();
-  if (!document.hidden) { if (vencido()) bloquear(); else { if (S && !sheet.open) pintar(); sincronizar(); } }
+  if (!document.hidden) { buscarNueva(); if (ponerNueva()) return; if (vencido()) bloquear(); else { if (S && !sheet.open) pintar(); sincronizar(); } }
 });
 // Si otra pestaña guarda, esta se bloquea para no pisar los cambios.
 addEventListener('storage', e => { if (e.key === LLAVE && !visita && NUBE) { if (S && e.newValue) sincronizar(); } else if (e.key === LLAVE && !visita) { if (S) { S = null; ses = null; } pantallaClave(); aviso('SBS cambió en otra pestaña. Vuelve a entrar.'); } });
@@ -956,6 +977,7 @@ const A = {
   'nuevo-marrano': () => formMarrano(), 'editar-marrano': d => formMarrano(de('deben', d.id)), meter: d => formMeter(de('deben', d.id)), sacar: d => formSacar(de('deben', d.id)),
   'ver-ahorro': d => { const p = de('deben', d.id); verAhorro(p, p.movs.find(x => x.id === d.n)); },
   ir: d => { if (sheet.open) sheet.close(); vista = d.v; pintar(); scrollTo(0, 0); }, ojo: () => { oculto = !oculto; pintar(); }, bloquear, mes: d => { mesVisto = masMes(mesVisto, +d.n); pintar(); },
+  actualizar: () => bloquear(), 'ver-version': verVersion,
   'mes-pagos': d => { mesPagos = masMes(mesPagos, +d.n); pintar(); },
   mas: () => {
     if (vista === 'deben') return formDeben(); if (vista === 'deudas') return formDeuda(); if (vista === 'ingresos') return formIngreso(); if (vista === 'pendientes') return formTrabajo(); if (vista === 'gastos') return formGasto();
@@ -979,6 +1001,11 @@ document.addEventListener('change', e => { if (e.target.id === 'bloqueo') cambia
 
 pantallaClave();
 if (!DEMO) {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    const sw = navigator.serviceWorker, habia = !!sw.controller;
+    sw.addEventListener('controllerchange', () => { if (!habia && !hayNueva && !sw.yaTenia) { sw.yaTenia = true; return; } hayNueva = true; if (!ponerNueva() && S && !sheet.open) pintar(); });
+    sw.register('sw.js', { updateViaCache: 'none' }).then(g => { registro = g; if (habia) buscarNueva(); }).catch(() => {});
+    setInterval(() => { if (!document.hidden) buscarNueva(); }, 30 * 60000);
+  }
 }
 }
