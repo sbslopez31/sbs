@@ -225,6 +225,14 @@ const gastosFijos = () => S.deudas.filter(esGasto);
 // Lo que pesa al mes: los que van por días se llevan a 30.
 const alMes = d => !activa(d) ? 0 : d.cada ? d.cuota * 30 / d.cada : d.cuota;
 const siguiente = (d, f = d.prox) => d.cada ? masDias(f, d.cada) : diaEn(masMes(mesDe(f), 1), d.dia);
+// Plan por días ya pagado: desde qué fecha cuenta, su último día y cuántos quedan contando hoy.
+function planDe(d) {
+  const u = d.pagos.at(-1); if (!d.cada || !u || d.sinPlan) return null;
+  const ini = u.ini || masDias(d.prox, -d.cada);
+  return { ini, ultimo: masDias(d.prox, -1), quedan: Math.max(0, dias(d.prox)), faltaIni: Math.max(0, dias(ini)) };
+}
+const nDias = n => n === 1 ? '1 día' : `${n} días`;
+const rango = (ini, n) => `${nDias(n)}: del ${larga(ini)} al ${larga(masDias(ini, n - 1))}. Renuevas el ${larga(masDias(ini, n))}.`;
 const pagosQue = n => n === 1 ? 'falta 1 pago' : `faltan ${n} pagos`;
 function ponerAlDia() {
   const h = hoy(); let n = 0;
@@ -343,10 +351,16 @@ const V = {
   gastos() {
     const l = gastosFijos().sort((a, b) => activa(b) - activa(a) || (a.prox < b.prox ? -1 : 1)), tarj = Object.fromEntries(S.deudas.map(d => [d.id, d.nombre]));
     return cab('Gastos fijos') + `<main>${l.length ? `<div><p class="mute">Pagas al mes${l.some(d => activa(d) && d.cada) ? ', más o menos' : ''}</p><p class="total num deuda">${$$(suma(l, alMes))}</p></div>` : ''}<div class="cards">${l.map(d => {
-      const u = d.pagos.at(-1), ac = activa(d), hasta = !ac && d.cada && u ? masDias(u.fecha, d.cada) : null;
-      return `<article class="card"><div class="top"><span><b>${esc(d.nombre)}</b><br><span class="mute">${esc(d.cat)}${d.con && tarj[d.con] ? ', con ' + esc(tarj[d.con]) : ''}</span></span><button class="lnk" data-a="editar-gasto" data-id="${d.id}">Editar</button></div>
-      <div><p class="val num">${$$(d.cuota)}</p><p class="mute">${d.cada ? (d.cada === 1 ? 'Cada día' : `Cada ${d.cada} días`) : `Cada mes, el día ${d.dia}`}${ac && d.faltan != null ? ', ' + pagosQue(d.faltan) : ''}</p></div>
-      ${ac ? `<dl><div><dt>Próximo pago</dt><dd class="${dias(d.prox) < 0 ? 'red' : ''}">${larga(d.prox)}<small>${cuando(d.prox)}</small></dd></div><div><dt>Último pago</dt><dd>${u ? larga(u.fecha) : 'Ninguno aún'}</dd></div></dl><div class="acts"><button class="pri" data-a="pagar" data-id="${d.id}">Ya pagué</button><button class="sec" data-a="recordar" data-id="${d.id}">Recordarme</button></div>` : `<p>${hasta && hasta >= hoy() ? `Ya no tienes más pagos. Te cubre hasta el ${larga(hasta)}.` : 'Terminado'}</p>`}</article>`;
+      const u = d.pagos.at(-1), ac = activa(d), p = planDe(d), veces = d.faltan == null ? '' : ac ? pagosQue(d.faltan) : d.cada ? 'no se renueva' : '';
+      const cabeza = `<div class="top"><span><b>${esc(d.nombre)}</b><br><span class="mute">${esc(d.cat)}${d.con && tarj[d.con] ? ', con ' + esc(tarj[d.con]) : ''}</span></span><button class="lnk" data-a="editar-gasto" data-id="${d.id}">Editar</button></div>
+      <div><p class="val num">${$$(d.cuota)}</p><p class="mute">${d.cada ? `Dura ${nDias(d.cada)}` : `Cada mes, el día ${d.dia}`}${veces ? ', ' + veces : ''}</p></div>`;
+      const botones = (t, fuerte) => `<div class="acts"><button class="${fuerte ? 'pri' : 'sec'}" data-a="pagar" data-id="${d.id}">${t}</button>${ac ? `<button class="sec" data-a="recordar" data-id="${d.id}">Recordarme</button>` : ''}</div>`;
+      // Mismo número en días y en pagos: casi siempre es una confusión. Se pregunta, no se cambia solo.
+      const duda = ac && d.cada > 1 && d.faltan === d.cada && !d.seguro ? `<div class="empty">Aquí dice que te faltan ${d.faltan} pagos de ${nDias(d.cada)} cada uno. ¿Querías decir que dura ${nDias(d.cada)}?<div class="acts"><button class="pri" data-a="son-dias" data-id="${d.id}">Sí, son días</button><button class="sec" data-a="son-pagos" data-id="${d.id}">No, son pagos</button></div></div>` : '';
+      if (!d.cada) return `<article class="card">${cabeza}${ac ? `<dl><div><dt>Próximo pago</dt><dd class="${dias(d.prox) < 0 ? 'red' : ''}">${larga(d.prox)}<small>${cuando(d.prox)}</small></dd></div><div><dt>Último pago</dt><dd>${u ? larga(u.fecha) : 'Ninguno aún'}</dd></div></dl>${botones('Ya pagué', true)}` : '<p>Terminado</p>'}</article>`;
+      if (!p) return `<article class="card">${cabeza}${duda}<dl><div><dt>Empieza</dt><dd class="${dias(d.prox) < 0 ? 'red' : ''}">${larga(d.prox)}<small>${cuando(d.prox)}</small></dd></div><div><dt>Estado</dt><dd>Sin pagar</dd></div></dl>${botones('Ya pagué', true)}</article>`;
+      return `<article class="card">${cabeza}${duda}<div><p class="${p.quedan ? 'dias' : 'dias red'}">${p.faltaIni ? `Empieza en ${nDias(p.faltaIni)}` : p.quedan ? `${p.quedan === 1 ? 'Te queda' : 'Te quedan'} ${nDias(p.quedan)}` : 'Se acabó'}</p><div class="prog"><i data-w="${p.faltaIni ? 100 : p.quedan / d.cada * 100}"></i></div></div>
+      <dl><div><dt>${p.faltaIni ? 'Empieza' : 'Empezó'}</dt><dd>${larga(p.ini)}</dd></div><div><dt>Último día</dt><dd class="${p.quedan ? '' : 'red'}">${larga(p.ultimo)}</dd></div></dl>${botones('Renovar', p.quedan <= 3)}</article>`;
     }).join('')}</div>${l.length ? '<div class="pie"><button class="sec" data-a="nuevo-gasto">Agregar gasto fijo</button><p class="mute">Se anota en Movimientos cuando tocas Ya pagué. No lo anotes otra vez.</p></div>' : vacioBox('Agrega lo que pagas siempre: celular, gym, comida de tu mascota, suscripciones. Puede ser cada mes o cada ciertos días.', 'nuevo-gasto', 'Agregar gasto fijo')}</main>`;
   },
   ahorros() {
@@ -493,27 +507,41 @@ function formMov(m) {
 }
 function formGasto(x) {
   const cats = [...new Set([...GASTOS, ...S.mov.filter(y => y.t === 'g').map(y => y.cat), ...(x ? [x.cat] : [])])], tarj = S.deudas.filter(d => d.tipo === 'tarjeta');
-  const num = (k, t, v, max, n) => campo(k, t, `type="number" inputmode="numeric" min="1" max="${max}" step="1" value="${v ?? ''}"`, n), fin = x && x.faltan != null;
+  const num = (k, t, v, max, n) => campo(k, t, `type="number" inputmode="numeric" min="1" max="${max}" step="1" value="${v ?? ''}"`, n), plan = x && planDe(x), fin = !x || x.faltan == null ? '' : !x.faltan || x.faltan === 1 && !x.pagos.length ? 'una' : 'si';
   const f = abrir(x ? 'Editar gasto fijo' : 'Gasto fijo', `${texto('nombre', '¿Qué pagas?', x?.nombre, 'required placeholder="Ej.: gym, celular, comida de la mascota"')}${plata('monto', 'Cuánto pagas cada vez', x?.cuota)}
-    <div class="seg"><label><input type="radio" name="modo" value="mes" ${x?.cada ? '' : 'checked'}><span>Cada mes</span></label><label><input type="radio" name="modo" value="dias" ${x?.cada ? 'checked' : ''}><span>Cada ciertos días</span></label></div>
-    <div data-dias>${num('cada', 'Cada cuántos días', x?.cada || 30, 730, 'La fecha siguiente se cuenta desde el día en que pagas.')}</div>
-    ${dia('prox', 'Próximo pago', x?.prox || hoy())}
-    <div class="seg"><label><input type="radio" name="dura" value="no" ${fin ? '' : 'checked'}><span>Sin final</span></label><label><input type="radio" name="dura" value="si" ${fin ? 'checked' : ''}><span>Por un tiempo</span></label></div>
-    <div data-fin>${num('faltan', 'Cuántos pagos faltan', x?.faltan || '', 600, 'Si lo pagas una sola vez, escribe 1.')}</div>
+    <div class="seg"><label><input type="radio" name="modo" value="mes" ${x?.cada ? '' : 'checked'}><span>Cada mes</span></label><label><input type="radio" name="modo" value="dias" ${x?.cada ? 'checked' : ''}><span>Por días</span></label></div>
+    <div data-modo="dias"><div class="grupo">${num('cada', 'Cuántos días dura', x?.cada || 30, 730)}${dia('ini', plan ? 'Empezó a contar el' : 'Empieza a contar el', plan ? plan.ini : x?.cada ? x.prox : hoy())}
+      ${plan ? '' : `<label class="chk"><input type="checkbox" name="ya"><span>Ya lo pagué</span></label><div data-ya><div class="grupo">${dia('pagado', 'Cuándo lo pagaste', hoy())}<label class="chk"><input type="checkbox" name="anota" checked><span>Anotarlo como gasto. Quítalo si ya está en Movimientos</span></label></div></div>`}</div></div>
+    <div data-modo="mes">${dia('prox', 'Próximo pago', x?.prox || hoy())}</div>
+    <label class="f" for="dura">¿Hasta cuándo lo pagas?<select id="dura" name="dura"><option value="no">Lo sigo pagando</option><option value="una" ${fin === 'una' ? 'selected' : ''}>Solo esta vez</option><option value="si" ${fin === 'si' ? 'selected' : ''}>Un número fijo de pagos</option></select></label>
+    <div data-fin>${num('faltan', 'Cuántos pagos te faltan', x?.faltan || '', 600, 'Son pagos, no días. No cuentes los que ya hiciste.')}</div>
     <label class="f" for="cat">Categoría<select id="cat" name="cat">${cats.map(c => `<option ${c === (x?.cat || 'Suscripciones') ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
     ${tarj.length ? `<label class="f" for="con">Lo pagas con<select id="con" name="con"><option value="">Efectivo, débito o transferencia</option>${tarj.map(d => `<option value="${d.id}" ${x?.con === d.id ? 'selected' : ''}>${esc(d.nombre)}</option>`).join('')}</select></label>` : ''}<p class="tot" id="tot"></p>`, 'Guardar', d => {
     if (!d.nombre.trim()) return 'Escribe qué pagas.';
     if (!d.monto) return sinMonto;
     const cada = d.modo === 'dias' ? +d.cada : null;
-    if (d.modo === 'dias' && !cada) return 'Escribe cada cuántos días.';
+    if (d.modo === 'dias' && !cada) return 'Escribe cuántos días dura.';
     if (d.dura === 'si' && !+d.faltan) return 'Escribe cuántos pagos faltan.';
-    const n = { nombre: d.nombre.trim(), cat: d.cat, cuota: d.monto, cada, prox: d.prox, dia: x && !x.cada && x.prox === d.prox ? x.dia : +d.prox.slice(8), faltan: d.dura === 'si' ? +d.faltan : null, con: d.con ?? x?.con ?? '' };
-    cambiar(() => x ? Object.assign(de('deudas', x.id), n) : S.deudas.push({ id: id(), tipo: 'gasto', contar: true, ...n, pagos: [] }), 'Gasto fijo guardado');
+    const paga = cada && !plan && d.ya, prox = !cada ? d.prox : plan || paga ? masDias(d.ini, cada) : d.ini, hecho = paga || (cada ? plan : x?.pagos.length);
+    const n = { nombre: d.nombre.trim(), cat: d.cat, cuota: d.monto, cada, prox, dia: x && !x.cada && x.prox === prox ? x.dia : +prox.slice(8), faltan: d.dura === 'no' ? null : d.dura === 'una' ? (hecho ? 0 : 1) : +d.faltan, con: d.con ?? x?.con ?? '', sinPlan: !!cada && !plan && !paga };
+    if (x && n.faltan !== x.faltan) n.seguro = d.dura === 'si';
+    cambiar(() => {
+      const q = x ? de('deudas', x.id) : { id: id(), tipo: 'gasto', contar: true, pagos: [] };
+      if (plan && cada) q.pagos.at(-1).ini = d.ini;
+      if (paga) {
+        const p = { fecha: d.pagado, monto: d.monto, prox: d.ini, cuota: d.monto, ini: d.ini, c: Date.now() };
+        if (d.anota) { p.mov = id(); S.mov.push({ id: p.mov, t: 'g', monto: d.monto, cat: n.cat, desc: n.nombre, con: n.con, fecha: d.pagado, c: p.c }); }
+        q.pagos.push(p);
+      }
+      Object.assign(q, n); if (!x) S.deudas.push(q);
+    }, 'Gasto fijo guardado');
   }, x && (() => cambiar(() => S.deudas = S.deudas.filter(y => y.id !== x.id), 'Eliminado. Lo ya pagado se conserva')));
   const e = f.elements, ver = () => {
-    const porDias = e.modo.value === 'dias', m = aNum(e.monto.value), c = +e.cada.value;
-    f.querySelector('[data-dias]').hidden = !porDias; f.querySelector('[data-fin]').hidden = e.dura.value !== 'si';
-    f.querySelector('#tot').textContent = porDias && m && c && c !== 30 ? `Son unos ${pesos(m * 30 / c)} al mes` : '';
+    const porDias = e.modo.value === 'dias', c = +e.cada.value;
+    f.querySelectorAll('[data-modo]').forEach(q => q.hidden = (q.dataset.modo === 'dias') !== porDias); f.querySelector('[data-fin]').hidden = e.dura.value !== 'si';
+    if (e.ya) f.querySelector('[data-ya]').hidden = !e.ya.checked;
+    const k = e.dura.value === 'si' ? +e.faltan.value : 0;
+    f.querySelector('#tot').textContent = !porDias || !c || !e.ini.value ? '' : k > 1 ? `Son ${k} pagos de ${nDias(c)}: ${nDias(k * c)} en total.` : e.dura.value === 'una' ? `${nDias(c)}: del ${larga(e.ini.value)} al ${larga(masDias(e.ini.value, c - 1))}.` : rango(e.ini.value, c);
   };
   f.addEventListener('input', ver); ver();
 }
@@ -686,21 +714,21 @@ function formDeuda(x, nuevo) {
   };
   f.addEventListener('input', ver); ver();
 }
-function devolver(d) { const p = d.pagos.pop(); if (d.faltan != null) d.faltan++; d.prox = p.prox; d.cuota = p.cuota; if (p.saldo != null) d.saldo = p.saldo; }
+function devolver(d) { const p = d.pagos.pop(); if (p.faltan !== undefined) d.faltan = p.faltan; else if (d.faltan != null) d.faltan++; if (p.sinPlan) d.sinPlan = true; d.prox = p.prox; d.cuota = p.cuota; if (p.saldo != null) d.saldo = p.saldo; }
 function formPagar(x) {
-  const g = esGasto(x), sig = x.cada ? masDias(hoy(), x.cada) : siguiente(x), t = x.tipo === 'tarjeta', v = !t && !g && !fija(x), cambia = (t || v) && x.faltan !== 1;
-  const f = abrir(`Pagar ${esc(x.nombre)}`, `${plata('monto', 'Cuánto pagaste', x.cuota)}${dia('fecha', 'Fecha del pago', hoy())}${cambia ? plata('sigue', `Próximo pago, ${larga(sig)}`, x.cuota, 'Si aún no llega el extracto, déjalo así y lo cambias después.') : ''}${v && cambia ? plata('saldo', 'Cuánto queda debiendo en total', Math.max(0, (x.saldo || 0) - x.cuota), 'Confírmalo en tu extracto: los intereses pueden cambiarlo.') : ''}
-    ${x.cada && x.faltan !== 1 ? dia('luego', 'Próximo pago', sig) + `<p class="mute">Son ${x.cada} días desde el pago. Cámbialo si tu plan vence otro día.</p>` : ''}
+  const g = esGasto(x), sig = siguiente(x), pl = planDe(x), ini0 = x.cada ? (x.prox >= hoy() ? x.prox : hoy()) : '', t = x.tipo === 'tarjeta', v = !t && !g && !fija(x), cambia = (t || v) && x.faltan !== 1;
+  const f = abrir(`${pl ? 'Renovar' : 'Pagar'} ${esc(x.nombre)}`, `${plata('monto', 'Cuánto pagaste', x.cuota)}${dia('fecha', 'Fecha del pago', hoy())}${cambia ? plata('sigue', `Próximo pago, ${larga(sig)}`, x.cuota, 'Si aún no llega el extracto, déjalo así y lo cambias después.') : ''}${v && cambia ? plata('saldo', 'Cuánto queda debiendo en total', Math.max(0, (x.saldo || 0) - x.cuota), 'Confírmalo en tu extracto: los intereses pueden cambiarlo.') : ''}
+    ${x.cada ? dia('ini', 'Empieza a contar el', ini0) + '<p class="tot" id="tot"></p>' : ''}
     <p class="mute">${g ? (x.faltan === 1 ? 'Es el último pago.' : x.cada ? '' : `El siguiente queda para el ${larga(sig)}.`) : x.faltan === 1 ? 'Es la última cuota.' : `${x.faltan != null ? `Después de este pago ${cuotas(x.faltan - 1)}. ` : ''}El siguiente queda para el ${larga(sig)}.`} ${cuenta(x) ? 'Se anota también como gasto.' : 'No se anota como gasto, porque ya contaste las compras.'}</p>`, 'Ya pagué', d => {
     if (!d.monto) return sinMonto;
     cambiar(() => {
       const q = S.deudas.find(y => y.id === x.id), p = { fecha: d.fecha, monto: d.monto, prox: q.prox, cuota: q.cuota, c: Date.now() };
       if (v) { p.saldo = q.saldo || 0; q.saldo = cambia ? d.saldo : 0; }
       if (cuenta(q)) { p.mov = id(); S.mov.push({ id: p.mov, t: 'g', monto: d.monto, ...(g ? { cat: q.cat, desc: q.nombre, con: S.deudas.some(y => y.id === q.con) ? q.con : '' } : { cat: 'Créditos', desc: `Pago ${q.nombre}`, con: '' }), fecha: d.fecha, c: Date.now() }); }
-      q.pagos.push(p); q.prox = x.cada ? d.luego || masDias(d.fecha, x.cada) : sig; if (x.cada) q.dia = +q.prox.slice(8); if (q.faltan != null) q.faltan--; if (cambia && (t || d.sigue)) q.cuota = d.sigue;
-    }, x.faltan === 1 ? `Terminaste de pagar ${x.nombre}` : 'Pago anotado');
+      q.pagos.push(p); q.prox = sig; p.faltan = q.faltan; if (x.cada) { p.sinPlan = !!q.sinPlan; p.ini = d.ini; q.prox = masDias(d.ini, x.cada); q.dia = +q.prox.slice(8); q.sinPlan = false; } if (q.faltan) q.faltan--; if (cambia && (t || d.sigue)) q.cuota = d.sigue;
+    }, x.faltan === 1 && !x.cada ? `Terminaste de pagar ${x.nombre}` : 'Pago anotado');
   });
-  if (f.elements.luego) f.elements.fecha.addEventListener('change', e => { if (e.target.value) f.elements.luego.value = masDias(e.target.value, x.cada); });
+  if (x.cada) { const ver = () => { const v = f.elements.ini.value; f.querySelector('#tot').textContent = v ? rango(v, x.cada).replace(x.faltan == null || x.faltan > 1 ? '' : / Renuevas.*/, '') : ''; }; f.addEventListener('input', ver); ver(); }
 }
 function cobro(p, s) {
   let n = (p.tel || '').replace(/\D/g, ''); if (n.length === 10 && n[0] === '3') n = '57' + n;
@@ -894,7 +922,7 @@ const A = {
     if (vista === 'deben') return formDeben(); if (vista === 'deudas') return formDeuda(); if (vista === 'ingresos') return formIngreso(); if (vista === 'pendientes') return formTrabajo(); if (vista === 'gastos') return formGasto();
     if (vista === 'ahorros') return marranos().length === 1 ? formMeter(marranos()[0]) : formMarrano(); formMov();
   },
-  'nuevo-mov': () => formMov(), 'editar-mov': d => formMov(de('mov', d.id)), 'nuevo-gasto': () => formGasto(), 'editar-gasto': d => formGasto(de('deudas', d.id)),
+  'nuevo-mov': () => formMov(), 'editar-mov': d => formMov(de('mov', d.id)), 'nuevo-gasto': () => formGasto(), 'son-dias': d => cambiar(() => de('deudas', d.id).faltan = null, 'Corregido'), 'son-pagos': d => cambiar(() => de('deudas', d.id).seguro = true), 'editar-gasto': d => formGasto(de('deudas', d.id)),
   'nuevo-deben': () => formDeben(), 'editar-deben': d => formDeben(de('deben', d.id)), abono: d => formAbono(de('deben', d.id)),
   'nueva-deuda': () => formDeuda(), 'nuevo-credito': () => formDeuda(null, 'credito'), 'nueva-tarjeta': () => formDeuda(null, 'tarjeta'),
   'nuevo-trabajo': () => formTrabajo(), 'editar-trabajo': d => formTrabajo(de('deben', d.id)), 'pago-trabajo': d => formPagoTrabajo(de('deben', d.id)), 'ver-abono': d => { const p = de('deben', d.id); verAbono(p, p.abonos.find(a => a.id === d.n)); },

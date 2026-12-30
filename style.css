@@ -159,3 +159,4 @@ dialog{margin:auto;width:480px;border-radius:22px}dialog form{padding:24px}
 .gastos .track i{background:light-dark(#003049,#a9c0cd)}
 .cats .track,.prog{background:light-dark(#dce3e8,#0c3b54)}
 .total:not(.deuda){color:var(--favor)}
+.dias{font-size:19px;font-weight:700;margin-bottom:8px}
